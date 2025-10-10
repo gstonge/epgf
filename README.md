@@ -1,2 +1,2 @@
-# epygf
+# ePGF
 Probability generating function framework for epidemic modeling and inference
