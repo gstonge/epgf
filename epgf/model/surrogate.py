@@ -145,7 +145,8 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
 
     # Chain with parameter Jacobians
     grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_wrt_mean, dm), dmean)
-    grad_cov_dict = jax.tree.map(lambda dc: jnp.sum(grad_wrt_cov * dc), dcov)
+    # For covariance: contract over matrix dimensions, keep parameter dimensions
+    grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_wrt_cov, dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 
     return gradient
@@ -219,56 +220,32 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
-
-    params = extract_lognormal_params(mean, cov, translation)
-
-    shifted_mean = params['shifted_mean']
-    target_var = params['target_var']
-    log_space_var = params['log_space_var']
-    log_space_std = params['log_space_std']
-    log_space_mean = params['log_space_mean']
-    log_space_cov = params['log_space_cov']
-    scaling_factor = params['scaling_factor']
-    dim = params['dim']
-
-    # Transform data and compute gradients in log-space (reuse helper)
+    # Use JAX autodiff to get gradients of log-space parameters w.r.t. mean and cov
+    def get_log_space_params(mean, cov):
+        params = extract_lognormal_params(mean, cov, translation)
+        return params['log_space_mean'], params['log_space_cov']
+    
+    log_space_mean, log_space_cov = get_log_space_params(mean, cov)
+    
+    # Compute gradients of log-likelihood w.r.t. log-space parameters
     transformed_data = jnp.log(data - translation)
     grad_wrt_log_mean, grad_wrt_log_cov = _normal_loglikelihood_gradients(
         log_space_mean, log_space_cov, transformed_data
     )
-
-    # Intermediate derivatives
-    denom = shifted_mean**2 + target_var
-
-    dmu_dmean_diag = 1.0 / shifted_mean + target_var / (shifted_mean * denom)
-    grad_mean_from_mu = grad_wrt_log_mean * dmu_dmean_diag
-
-    dmu_dvar_diag = -0.5 / denom
-    dstd_dvar_diag = 0.5 / (log_space_std * denom)
-    dstd_dmean_diag = -target_var / (log_space_std * shifted_mean * denom)
-
-    grad_mean_from_std = dstd_dmean_diag * 2.0 * jnp.sum(grad_wrt_log_cov * log_space_cov, axis=1) / log_space_std
-
-    std_product = log_space_std[:, None] * log_space_std[None, :]
-    corr_factor = 1.0 / (scaling_factor * (1.0 + cov / scaling_factor) * std_product)
-    D = jnp.diag(log_space_std)
-    grad_cov_from_corr = D @ grad_wrt_log_cov @ D * corr_factor
-
-    grad_std = 2.0 * jnp.sum(grad_wrt_log_cov * log_space_cov, axis=1) / log_space_std
-
-    grad_cov_from_std_diag = grad_std * dstd_dvar_diag
-    grad_cov_from_mu_diag = grad_wrt_log_mean * dmu_dvar_diag
-
-    # Assemble total gradients
-    grad_target_mean = grad_mean_from_mu + grad_mean_from_std
-
-    grad_target_cov = grad_cov_from_corr
-    diag_contrib = grad_cov_from_std_diag + grad_cov_from_mu_diag
-    grad_target_cov = grad_target_cov.at[jnp.diag_indices(dim)].add(diag_contrib)
-
+    
+    # Use JAX to compute Jacobians of log-space params w.r.t. mean and cov
+    # grad_mean shape: (dim,) w.r.t. mean
+    # grad_cov shape: (dim, dim) w.r.t. cov
+    grad_mean_wrt_mean, grad_mean_wrt_cov = jax.grad(lambda m, c: jnp.sum(grad_wrt_log_mean * get_log_space_params(m, c)[0]), argnums=(0, 1))(mean, cov)
+    grad_cov_wrt_mean, grad_cov_wrt_cov = jax.grad(lambda m, c: jnp.sum(grad_wrt_log_cov * get_log_space_params(m, c)[1]), argnums=(0, 1))(mean, cov)
+    
+    # Total gradients w.r.t. mean and cov
+    grad_target_mean = grad_mean_wrt_mean + grad_cov_wrt_mean
+    grad_target_cov = grad_mean_wrt_cov + grad_cov_wrt_cov
+    
     # Chain with parameter Jacobians
     grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_target_mean, dm), dmean)
-    grad_cov_dict = jax.tree.map(lambda dc: jnp.sum(grad_target_cov * dc), dcov)
+    grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_target_cov, dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 
     return gradient
