@@ -27,10 +27,13 @@ class EpiModel(Model):
         List of observable specifications
     initial_conditions_func : callable or None
         Function to set initial conditions with signature func(x, params) -> x
+    surrogate : str
+        Surrogate distribution for the loglikelihood calculation
     """
 
     def __init__(self, states: List[str], T: int, contact_matrix: Optional[Any] = None,
-                 time_varying_contact: bool = False, infer_contact: bool = False):
+                 time_varying_contact: bool = False, infer_contact: bool = False,
+                 surrogate='normal'):
         """
         Initialize the EpiModel.
 
@@ -47,6 +50,8 @@ class EpiModel(Model):
             Whether contact matrix varies over time
         infer_contact : bool, default=False
             Whether contact matrix should be inferred
+        surrogate : str, default='normal'
+            Surrogate distribution for the loglikelihood calculation
 
         Examples
         --------
@@ -61,6 +66,7 @@ class EpiModel(Model):
         self.nb_categories = contact_matrix.shape[-1]
 
         self.states = set(states)
+        self.surrogate = surrogate
         # Automatically create new_<state> for each state
         self.new_states = {f'new_{state}' for state in states}
         self.states.update(self.new_states)
@@ -373,17 +379,23 @@ class EpiModel(Model):
     def _get_loglikelihood(self):
         """
         Create log-likelihood function for parameter estimation.
-        The likelihood is computed assuming multivariate normal distribution
-        with mean and covariance given by the first and second cumulants.
+
         Returns
         -------
         loglikelihood : callable
             JAX-compiled loglikelihood(infer_params, data) function
         """
+
+        ###NOTE: transfer different surrogate likelihood to another module
+
         @jax.jit
-        def loglikelihood(infer_params, data):
+        def loglikelihood_normal(infer_params, data):
             """
             Compute log-likelihood for given parameters and observed data.
+
+            The likelihood is assumes a multivariate normal distribution
+            with mean and covariance given by the first and second cumulants.
+
             Parameters
             ----------
             infer_params : dict
@@ -405,6 +417,80 @@ class EpiModel(Model):
 
             ll = -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(v, cov_inv_v) / 2
             return ll
+
+
+        @jax.jit
+        def loglikelihood_lognormal(infer_params, data, translation=-0.5):
+            """
+            Compute log-likelihood for translated multivariate lognormal distribution.
+
+            Parameters are obtained via moment matching to model mean and covariance.
+
+            Parameters
+            ----------
+            infer_params : dict
+                Dictionary of inferred parameter values
+            data : array
+                Observed count data vector
+            translation : float, optional
+                Translation parameter defining support [translation, ∞). Default: -0.5
+
+            Returns
+            -------
+            float
+                Log-likelihood value
+
+            Notes
+            -----
+            If log-space covariance is not positive definite, slogdet will return 
+            sign <= 0 and computation may fail or return nan/inf.
+            """
+            target_mean = self.mean(infer_params)
+            target_cov = self.cov(infer_params)
+            dim = target_mean.shape[0]
+
+            # Moment matching for marginals
+            shifted_mean = target_mean - translation
+            target_var = jnp.diag(target_cov)
+
+            log_space_var = jnp.log1p(target_var / shifted_mean**2)
+            log_space_std = jnp.sqrt(log_space_var)
+            log_space_mean = jnp.log(shifted_mean) - log_space_var / 2
+
+            # Moment matching for covariances
+            mean_sum = log_space_mean[:, None] + log_space_mean[None, :]
+            var_sum = log_space_var[:, None] + log_space_var[None, :]
+            scaling_factor = jnp.exp(mean_sum + var_sum / 2)
+
+            std_product = log_space_std[:, None] * log_space_std[None, :]
+            log_space_corr = jnp.log1p(target_cov / scaling_factor) / std_product
+
+            log_space_cov = jnp.diag(log_space_std) @ log_space_corr @ jnp.diag(log_space_std)
+
+            # Compute log determinant and check positive definiteness
+            sign, logdet = jnp.linalg.slogdet(log_space_cov)
+
+            # Transform data to log-space
+            transformed_data = jnp.log(data - translation)
+
+            # Evaluate MVN log-likelihood in transformed space
+            residual = transformed_data - log_space_mean
+            solved_res = jnp.linalg.solve(log_space_cov, residual)
+
+            gaussian_ll = (-dim * jnp.log(2 * jnp.pi) / 2 
+                           - logdet / 2 
+                           - jnp.dot(residual, solved_res) / 2)
+
+            # Jacobian correction for transformation
+            jacobian_term = -jnp.sum(jnp.log(data - translation))
+
+            return gaussian_ll + jacobian_term
+
+        if self.surrogate == 'normal':
+            loglikelihood = loglikelihood_normal
+        elif self.surrogate == 'lognormal':
+            loglikelihood = loglikelihood_lognormal
+
         return loglikelihood
 
     def _get_grad_loglikelihood(self):
@@ -417,7 +503,7 @@ class EpiModel(Model):
             JAX-compiled grad_loglikelihood(infer_params, data) function
         """
         @jax.jit
-        def grad_loglikelihood(infer_params, data):
+        def grad_loglikelihood_normal(infer_params, data):
             """
             Compute analytical gradient of log-likelihood.
             Parameters
@@ -449,6 +535,99 @@ class EpiModel(Model):
             gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 
             return gradient
+
+
+        @jax.jit
+        def grad_loglikelihood_lognormal(infer_params, data, translation=-0.5):
+            """
+            Compute analytical gradient of log-likelihood for lognormal distribution.
+
+            Parameters
+            ----------
+            infer_params : dict
+                Dictionary of inferred parameter values
+            data : array
+                Observed data vector
+            translation : float, optional
+                Translation parameter. Default: -0.5
+
+            Returns
+            -------
+            gradient : dict
+                Gradient dict with same structure as infer_params
+            """
+            target_mean = self.mean(infer_params)
+            target_cov = self.cov(infer_params)
+            dmean = self.dmean(infer_params)
+            dcov = self.dcov(infer_params)
+            dim = target_mean.shape[0]
+
+            # Forward pass
+            shifted_mean = target_mean - translation
+            target_var = jnp.diag(target_cov)
+
+            log_space_var = jnp.log1p(target_var / shifted_mean**2)
+            log_space_std = jnp.sqrt(log_space_var)
+            log_space_mean = jnp.log(shifted_mean) - log_space_var / 2
+
+            mean_sum = log_space_mean[:, None] + log_space_mean[None, :]
+            var_sum = log_space_var[:, None] + log_space_var[None, :]
+            scaling_factor = jnp.exp(mean_sum + var_sum / 2)
+
+            std_product = log_space_std[:, None] * log_space_std[None, :]
+            log_space_corr = jnp.log1p(target_cov / scaling_factor) / std_product
+
+            log_space_cov = jnp.diag(log_space_std) @ log_space_corr @ jnp.diag(log_space_std)
+
+            # Transform data and compute residuals
+            transformed_data = jnp.log(data - translation)
+            residual = transformed_data - log_space_mean
+
+            # Gradients in log-space
+            log_space_cov_inv = jnp.linalg.inv(log_space_cov)
+            solved_res = log_space_cov_inv @ residual
+            cov_grad_term = -0.5 * log_space_cov_inv + 0.5 * jnp.outer(solved_res, solved_res)
+
+            # Intermediate derivatives
+            denom = shifted_mean**2 + target_var
+
+            dmu_dmean_diag = 1.0 / shifted_mean + target_var / (shifted_mean * denom)
+            grad_mean_from_mu = solved_res * dmu_dmean_diag
+
+            dmu_dvar_diag = -0.5 / denom
+            dstd_dvar_diag = 0.5 / (log_space_std * denom)
+            dstd_dmean_diag = -target_var / (log_space_std * shifted_mean * denom)
+
+            grad_mean_from_std = dstd_dmean_diag * 2.0 * jnp.sum(cov_grad_term * log_space_cov, axis=1) / log_space_std
+
+            corr_factor = 1.0 / (scaling_factor * (1.0 + target_cov / scaling_factor) * std_product)
+            D = jnp.diag(log_space_std)
+            grad_cov_from_corr = D @ cov_grad_term @ D * corr_factor
+
+            grad_std = 2.0 * jnp.sum(cov_grad_term * log_space_cov, axis=1) / log_space_std
+
+            grad_cov_from_std_diag = grad_std * dstd_dvar_diag
+            grad_cov_from_mu_diag = solved_res * dmu_dvar_diag
+
+            # Assemble total gradients
+            grad_target_mean = grad_mean_from_mu + grad_mean_from_std
+
+            grad_target_cov = grad_cov_from_corr
+            diag_contrib = grad_cov_from_std_diag + grad_cov_from_mu_diag
+            grad_target_cov = grad_target_cov.at[jnp.diag_indices(dim)].add(diag_contrib)
+
+            # Chain with parameter Jacobians
+            grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_target_mean, dm), dmean)
+            grad_cov_dict = jax.tree.map(lambda dc: jnp.sum(grad_target_cov * dc), dcov)
+            gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
+
+            return gradient
+
+        if self.surrogate == 'normal':
+            grad_loglikelihood = grad_loglikelihood_normal
+        elif self.surrogate == 'lognormal':
+             grad_loglikelihood = grad_loglikelihood_lognormal
+
         return grad_loglikelihood
 
     def _rebuild(self) -> None:
