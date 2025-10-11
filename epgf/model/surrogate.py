@@ -4,6 +4,8 @@ Surrogate likelihood functions for epidemiological models.
 This module provides multivariate normal and lognormal surrogate likelihoods
 with their analytical gradients for Bayesian inference.
 """
+
+import jax
 import jax.numpy as jnp
 
 
@@ -62,6 +64,34 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
     }
 
 
+def _normal_loglikelihood_gradients(mean, cov, data):
+    """
+    Compute gradient vectors/matrices for multivariate normal log-likelihood.
+    Helper function that computes gradients w.r.t. mean and covariance.
+
+    Parameters
+    ----------
+    mean : array
+        Mean vector
+    cov : array
+        Covariance matrix
+    data : array
+        Observed data vector
+
+    Returns
+    -------
+    grad_wrt_mean : array
+        Gradient w.r.t. mean vector (cov_inv @ (data - mean))
+    grad_wrt_cov : array
+        Gradient w.r.t. covariance matrix
+    """
+    cov_inv = jnp.linalg.inv(cov)
+    v = data - mean
+    cov_inv_v = cov_inv @ v
+    grad_wrt_cov = -0.5 * cov_inv + 0.5 * (cov_inv @ jnp.outer(v, v) @ cov_inv)
+    return cov_inv_v, grad_wrt_cov
+
+
 def normal_loglikelihood(mean, cov, data):
     """
     Compute log-likelihood for multivariate normal distribution.
@@ -111,17 +141,11 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
-    import jax
-    cov_inv = jnp.linalg.inv(cov)
-    v = data - mean
+    grad_wrt_mean, grad_wrt_cov = _normal_loglikelihood_gradients(mean, cov, data)
 
-    # Precompute common terms
-    cov_inv_v = cov_inv @ v
-    cov_grad_term = -0.5 * cov_inv + 0.5 * (cov_inv @ jnp.outer(v, v) @ cov_inv)
-
-    # Compute gradients using tree.map
-    grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(cov_inv_v, dm), dmean)
-    grad_cov_dict = jax.tree.map(lambda dc: jnp.sum(cov_grad_term * dc), dcov)
+    # Chain with parameter Jacobians
+    grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_wrt_mean, dm), dmean)
+    grad_cov_dict = jax.tree.map(lambda dc: jnp.sum(grad_wrt_cov * dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 
     return gradient
@@ -158,21 +182,12 @@ def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
 
     log_space_mean = params['log_space_mean']
     log_space_cov = params['log_space_cov']
-    dim = params['dim']
-
-    # Compute log determinant and check positive definiteness
-    sign, logdet = jnp.linalg.slogdet(log_space_cov)
 
     # Transform data to log-space
     transformed_data = jnp.log(data - translation)
 
-    # Evaluate MVN log-likelihood in transformed space
-    residual = transformed_data - log_space_mean
-    solved_res = jnp.linalg.solve(log_space_cov, residual)
-
-    gaussian_ll = (-dim * jnp.log(2 * jnp.pi) / 2
-                   - logdet / 2
-                   - jnp.dot(residual, solved_res) / 2)
+    # Evaluate MVN log-likelihood in transformed space (reuse normal_loglikelihood)
+    gaussian_ll = normal_loglikelihood(log_space_mean, log_space_cov, transformed_data)
 
     # Jacobian correction for transformation
     jacobian_term = -jnp.sum(jnp.log(data - translation))
@@ -204,7 +219,6 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
-    import jax
 
     params = extract_lognormal_params(mean, cov, translation)
 
@@ -217,36 +231,33 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     scaling_factor = params['scaling_factor']
     dim = params['dim']
 
-    # Transform data and compute residuals
+    # Transform data and compute gradients in log-space (reuse helper)
     transformed_data = jnp.log(data - translation)
-    residual = transformed_data - log_space_mean
-
-    # Gradients in log-space
-    log_space_cov_inv = jnp.linalg.inv(log_space_cov)
-    solved_res = log_space_cov_inv @ residual
-    cov_grad_term = -0.5 * log_space_cov_inv + 0.5 * jnp.outer(solved_res, solved_res)
+    grad_wrt_log_mean, grad_wrt_log_cov = _normal_loglikelihood_gradients(
+        log_space_mean, log_space_cov, transformed_data
+    )
 
     # Intermediate derivatives
     denom = shifted_mean**2 + target_var
 
     dmu_dmean_diag = 1.0 / shifted_mean + target_var / (shifted_mean * denom)
-    grad_mean_from_mu = solved_res * dmu_dmean_diag
+    grad_mean_from_mu = grad_wrt_log_mean * dmu_dmean_diag
 
     dmu_dvar_diag = -0.5 / denom
     dstd_dvar_diag = 0.5 / (log_space_std * denom)
     dstd_dmean_diag = -target_var / (log_space_std * shifted_mean * denom)
 
-    grad_mean_from_std = dstd_dmean_diag * 2.0 * jnp.sum(cov_grad_term * log_space_cov, axis=1) / log_space_std
+    grad_mean_from_std = dstd_dmean_diag * 2.0 * jnp.sum(grad_wrt_log_cov * log_space_cov, axis=1) / log_space_std
 
     std_product = log_space_std[:, None] * log_space_std[None, :]
     corr_factor = 1.0 / (scaling_factor * (1.0 + cov / scaling_factor) * std_product)
     D = jnp.diag(log_space_std)
-    grad_cov_from_corr = D @ cov_grad_term @ D * corr_factor
+    grad_cov_from_corr = D @ grad_wrt_log_cov @ D * corr_factor
 
-    grad_std = 2.0 * jnp.sum(cov_grad_term * log_space_cov, axis=1) / log_space_std
+    grad_std = 2.0 * jnp.sum(grad_wrt_log_cov * log_space_cov, axis=1) / log_space_std
 
     grad_cov_from_std_diag = grad_std * dstd_dvar_diag
-    grad_cov_from_mu_diag = solved_res * dmu_dvar_diag
+    grad_cov_from_mu_diag = grad_wrt_log_mean * dmu_dvar_diag
 
     # Assemble total gradients
     grad_target_mean = grad_mean_from_mu + grad_mean_from_std
