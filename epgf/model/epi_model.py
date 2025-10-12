@@ -20,7 +20,7 @@ class EpiModel(Model):
     nb_categories : int
         Number of age/risk categories (last dimension of contact matrix)
     T : int
-        Number of time steps for model evolution
+        Number of time steps for model evolution, determined by latest observable
     transitions : list
         List of transition functions that modify state x in place
     generative_processes : list
@@ -33,7 +33,7 @@ class EpiModel(Model):
         Surrogate distribution for the loglikelihood calculation
     """
 
-    def __init__(self, states: List[str], T: int, contact_matrix: Optional[Any] = None,
+    def __init__(self, states: List[str], contact_matrix: Optional[Any] = None,
                  time_varying_contact: bool = False, infer_contact: bool = False,
                  surrogate='normal'):
         """
@@ -44,8 +44,6 @@ class EpiModel(Model):
         states : list of str
             List of compartmental state names. For each state, a corresponding
             'new_<state>' will be automatically created.
-        T : int
-            Number of time steps for model evolution
         contact_matrix : array-like, optional
             Contact matrix for age-structured models. Default is jnp.array([1.])
         time_varying_contact : bool, default=False
@@ -72,9 +70,8 @@ class EpiModel(Model):
         # Automatically create new_<state> for each state
         self.new_states = {f'new_{state}' for state in states}
         self.states.update(self.new_states)
-        # Create state to index mapping
-        self.state_to_idx = {state: idx for idx, state in enumerate(sorted(self.states))}
-        self.T = T
+
+        self.T = 1 #default
         self.transitions = []
         self.generative_processes = []
         self.observables = []
@@ -243,6 +240,7 @@ class EpiModel(Model):
             'categories': jnp.array(categories),
             'func': func
         })
+        self.T = max(self.T, int(jnp.max(tobs))) # Update maximal time for recursive evaluation
         self._rebuild()
 
     def _get_observables_function(self) -> Callable:
@@ -439,8 +437,8 @@ class EpiModel(Model):
         Rebuild all compiled functions after model changes.
         """
         super()._rebuild()
-        self.step_function = self._get_step_function()
         self.observables_function = self._get_observables_function()
+        self.step_function = self._get_step_function()
         self.cgf = self._get_cgf()
 
         # Define mean, cov and derivative with respect to infer params
