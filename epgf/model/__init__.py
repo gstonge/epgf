@@ -1,4 +1,4 @@
-from .epi_model import EpiModel
-from .base import Model
+from .epi_model import EpiModel, StateName
+from .base import Model, ParamName
 from .likelihood import LogLikelihood
 

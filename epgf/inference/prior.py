@@ -12,9 +12,10 @@ Functions:
 
 import jax
 import jax.numpy as jnp
+from ..model.base import ParamName
 
 
-def LogGammaLogPrior(key, shape, scale):
+def LogGammaLogPrior(key: ParamName, shape: float, scale: float):
     """
     Create a log-gamma prior for a single parameter.
 
@@ -23,7 +24,7 @@ def LogGammaLogPrior(key, shape, scale):
 
     Parameters
     ----------
-    key : str
+    key : ParamName
         Name of the parameter in the infer_params dict
     shape : float
         Shape parameter (alpha > 0)
@@ -47,13 +48,13 @@ def LogGammaLogPrior(key, shape, scale):
     return jax.jit(logprior)
 
 
-def LaplaceLogPrior(key, loc, scale):
+def LaplaceLogPrior(key: ParamName, loc: float, scale: float):
     """
     Create a Laplace prior for a single parameter.
 
     Parameters
     ----------
-    key : str
+    key : ParamName
         Name of the parameter in the infer_params dict
     loc : float
         Location parameter (center)
@@ -76,13 +77,13 @@ def LaplaceLogPrior(key, loc, scale):
     return jax.jit(logprior)
 
 
-def NormalLogPrior(key, mean, std):
+def NormalLogPrior(key: ParamName, mean: float, std: float):
     """
     Create a normal prior for a single parameter.
 
     Parameters
     ----------
-    key : str
+    key : ParamName
         Name of the parameter in the infer_params dict
     mean : float
         Mean parameter
