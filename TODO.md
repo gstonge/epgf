@@ -13,3 +13,6 @@
     - one parameter for category distribution (weigh proportion to each category) as a list/array
     - one parameter for dictionary of states and relative proportion, e.g., {'I':0.5, 'L':0.5}
     - one parameter for mean total number to distribute
+- [ ] Allow users to create a bunch of fixed parameters all at once
+    - when creating model
+    - helper method
