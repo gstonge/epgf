@@ -1,8 +1,6 @@
 import jax
 import jax.numpy as jnp
 from .base import Model
-from .surrogate import (normal_loglikelihood, normal_grad_loglikelihood,
-                        lognormal_loglikelihood, lognormal_grad_loglikelihood)
 from typing import List, Set, Optional, Any, Callable
 
 
@@ -29,13 +27,10 @@ class EpiModel(Model):
         List of observable specifications
     initial_conditions_func : callable or None
         Function to set initial conditions with signature func(x, params) -> x
-    surrogate : str
-        Surrogate distribution for the loglikelihood calculation
     """
 
     def __init__(self, states: List[str], contact_matrix: Optional[Any] = None,
-                 time_varying_contact: bool = False, infer_contact: bool = False,
-                 surrogate='normal'):
+                 time_varying_contact: bool = False, infer_contact: bool = False):
         """
         Initialize the EpiModel.
 
@@ -50,8 +45,6 @@ class EpiModel(Model):
             Whether contact matrix varies over time
         infer_contact : bool, default=False
             Whether contact matrix should be inferred
-        surrogate : str, default='normal'
-            Surrogate distribution for the loglikelihood calculation
 
         Examples
         --------
@@ -66,7 +59,6 @@ class EpiModel(Model):
         self.nb_categories = contact_matrix.shape[-1]
 
         self.states = set(states)
-        self.surrogate = surrogate
         # Automatically create new_<state> for each state
         self.new_states = {f'new_{state}' for state in states}
         self.states.update(self.new_states)
@@ -376,61 +368,7 @@ class EpiModel(Model):
 
         return cgf
 
-    def _get_loglikelihood(self):
-        """
-        Create log-likelihood function for parameter estimation.
 
-        Returns
-        -------
-        loglikelihood : callable
-            JAX-compiled loglikelihood(infer_params, data) function
-        """
-        if self.surrogate == 'normal':
-            @jax.jit
-            def loglikelihood(infer_params, data):
-                mean = self.mean(infer_params)
-                cov = self.cov(infer_params)
-                return normal_loglikelihood(mean, cov, data)
-        elif self.surrogate == 'lognormal':
-            @jax.jit
-            def loglikelihood(infer_params, data, translation=-0.5):
-                mean = self.mean(infer_params)
-                cov = self.cov(infer_params)
-                return lognormal_loglikelihood(mean, cov, data, translation)
-        else:
-            raise ValueError(f"Unknown surrogate: {self.surrogate}")
-
-        return loglikelihood
-
-    def _get_grad_loglikelihood(self):
-        """
-        Create analytical gradient of log-likelihood function.
-        Computes the gradient with respect to infer_params using analytical expressions.
-        Returns
-        -------
-        grad_loglikelihood : callable
-            JAX-compiled grad_loglikelihood(infer_params, data) function
-        """
-        if self.surrogate == 'normal':
-            @jax.jit
-            def grad_loglikelihood(infer_params, data):
-                mean = self.mean(infer_params)
-                dmean = self.dmean(infer_params)
-                cov = self.cov(infer_params)
-                dcov = self.dcov(infer_params)
-                return normal_grad_loglikelihood(mean, dmean, cov, dcov, data)
-        elif self.surrogate == 'lognormal':
-            @jax.jit
-            def grad_loglikelihood(infer_params, data, translation=-0.5):
-                mean = self.mean(infer_params)
-                dmean = self.dmean(infer_params)
-                cov = self.cov(infer_params)
-                dcov = self.dcov(infer_params)
-                return lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation)
-        else:
-            raise ValueError(f"Unknown surrogate: {self.surrogate}")
-
-        return grad_loglikelihood
 
     def _rebuild(self) -> None:
         """
@@ -447,10 +385,6 @@ class EpiModel(Model):
         self.cov =  lambda infer_params: jax.jacfwd(jax.jacfwd(self.cgf))(y,infer_params)
         self.dmean = lambda infer_params: jax.jacfwd(jax.jacfwd(self.cgf), argnums=1)(y,infer_params)
         self.dcov = lambda infer_params: jax.jacfwd(jax.jacfwd(jax.jacfwd(self.cgf)), argnums=1)(y,infer_params)
-
-        # Define loglikelihood based on a surrogate distribution
-        self.loglikelihood = self._get_loglikelihood()
-        self.grad_loglikelihood = self._get_grad_loglikelihood()
 
 
 
@@ -497,7 +431,7 @@ class EpiModel(Model):
 
 if __name__ == "__main__":
     # Create a simple SLIR model
-    model = EpiModel(states=['latent', 'infectious', 'recovered'], T=90)
+    model = EpiModel(states=['latent', 'infectious', 'recovered'])
 
     # Add fixed parameters
     model.add_param('progress_prob', 0.2, param_type='fixed')
@@ -550,27 +484,3 @@ if __name__ == "__main__":
         _ = model.cov(infer_params)
     cov_time = (time.time() - start) / 10
     print(f"Covariance: {cov_time*1000:.2f} ms")
-
-    # Test likelihood
-    data = mean.copy()
-    ll = model.loglikelihood(infer_params,data)
-    grad_ll = model.grad_loglikelihood(infer_params,data)
-
-    print("log-likelihood",ll)
-    print("Gradient log-likelihood",grad_ll)
-
-    # Test log-likelhood speed
-    start = time.time()
-    for _ in range(10):
-        _ = model.loglikelihood(infer_params,data)
-    ll_time = (time.time() - start) / 10
-    print(f"Log-likelihood: {ll_time*1000:.2f} ms")
-
-    # Test covariance calculation
-    start = time.time()
-    for _ in range(10):
-        _ = model.grad_loglikelihood(infer_params,data)
-    grad_ll_time = (time.time() - start) / 10
-    print(f"Gradient log-loglikelihood: {grad_ll_time*1000:.2f} ms")
-
-
