@@ -46,7 +46,7 @@ def LogPosterior(data, loglikelihood, *logpriors):
     >>> from epgf.inference.prior import NormalLogPrior, LogGammaLogPrior
     >>>
     >>> # Create likelihood
-    >>> loglikelihood = LogLikelihood(model, surrogate='normal')
+    >>> loglikelihood = LogLikelihood(model, surrogate='lognormal')
     >>>
     >>> # Create priors
     >>> logprior_beta = LogGammaLogPrior('log_beta', shape=2.0, scale=1.0)
