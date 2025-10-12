@@ -7,6 +7,7 @@ with their analytical gradients for Bayesian inference.
 
 import jax
 import jax.numpy as jnp
+import jax.random as random
 
 
 def extract_lognormal_params(mean, cov, translation=-0.5):
@@ -152,6 +153,59 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     return gradient
 
 
+def sample_lognormal(mean, cov, seed, num_samples, translation=-0.5):
+    """
+    Sample from a translated multivariate lognormal distribution.
+
+    Samples are generated via moment matching: the function extracts parameters
+    of the underlying normal distribution, samples from it, and transforms to
+    lognormal space.
+
+    Parameters
+    ----------
+    mean : array
+        Target mean vector (shape: (dim,))
+    cov : array
+        Target covariance matrix (shape: (dim, dim))
+    seed : int
+        Seed for random number generator
+    num_samples : int
+        Number of samples to generate
+    translation : float, optional
+        Translation parameter defining support [translation, ∞). Default: -0.5
+
+    Returns
+    -------
+    samples : array
+        Array of shape (num_samples, dim) containing samples from the
+        translated lognormal distribution
+
+    Notes
+    -----
+    If the computed log-space covariance is not positive definite, sampling
+    will fail. This can occur if the moment matching problem is ill-conditioned.
+
+    Examples
+    --------
+    >>> mean = model.mean(infer_params)
+    >>> cov = model.cov(infer_params)
+    >>> samples = sample_lognormal(mean, cov, seed=42, num_samples=1000)
+    """
+    # Extract underlying normal distribution parameters via moment matching
+    params = extract_lognormal_params(mean, cov, translation)
+    mu = params['log_space_mean']
+    sigma = params['log_space_cov']
+
+    # Sample from underlying normal distribution
+    key = random.PRNGKey(seed)
+    normal_samples = random.multivariate_normal(key, mu, sigma, shape=(num_samples,))
+
+    # Transform to lognormal: Y = exp(X) + translation
+    lognormal_samples = jnp.exp(normal_samples) + translation
+
+    return lognormal_samples
+
+
 def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
     """
     Compute log-likelihood for translated multivariate lognormal distribution.
@@ -224,25 +278,24 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     def get_log_space_params(mean, cov):
         params = extract_lognormal_params(mean, cov, translation)
         return params['log_space_mean'], params['log_space_cov']
-    
+
     log_space_mean, log_space_cov = get_log_space_params(mean, cov)
-    
+
     # Compute gradients of log-likelihood w.r.t. log-space parameters
     transformed_data = jnp.log(data - translation)
     grad_wrt_log_mean, grad_wrt_log_cov = _normal_loglikelihood_gradients(
         log_space_mean, log_space_cov, transformed_data
     )
-    
+
     # Use JAX to compute Jacobians of log-space params w.r.t. mean and cov
     # grad_mean shape: (dim,) w.r.t. mean
     # grad_cov shape: (dim, dim) w.r.t. cov
     grad_mean_wrt_mean, grad_mean_wrt_cov = jax.grad(lambda m, c: jnp.sum(grad_wrt_log_mean * get_log_space_params(m, c)[0]), argnums=(0, 1))(mean, cov)
     grad_cov_wrt_mean, grad_cov_wrt_cov = jax.grad(lambda m, c: jnp.sum(grad_wrt_log_cov * get_log_space_params(m, c)[1]), argnums=(0, 1))(mean, cov)
-    
     # Total gradients w.r.t. mean and cov
     grad_target_mean = grad_mean_wrt_mean + grad_cov_wrt_mean
     grad_target_cov = grad_mean_wrt_cov + grad_cov_wrt_cov
-    
+
     # Chain with parameter Jacobians
     grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_target_mean, dm), dmean)
     grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_target_cov, dc), dcov)
