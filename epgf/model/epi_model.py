@@ -135,7 +135,7 @@ class EpiModel(Model):
         Examples
         --------
         >>> @model.mobility()
-        >>> def recovery(x, params):
+        >>> def mobility_infectious(x, params):
         >>>     M = params['mobility_matrix']
         >>>     x['infectious'] = M @ x['infectious']
         """
@@ -382,7 +382,7 @@ class EpiModel(Model):
             for contact_func in contact_processes:
                 contact_func(x, x_next, params)
             for mobility_func in mobility_processes:
-                mobility_func(x, x_next, params)
+                mobility_func(x, params)
 
             #new states are reset at the end of a day
             for new_state in new_states:

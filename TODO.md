@@ -16,3 +16,10 @@
 - [ ] Allow users to create a bunch of fixed parameters all at once
     - when creating model
     - helper method
+
+## Future improvements
+
+- [ ] The model summary
+    - output for array parameters should be improved
+    - observables should be included in the model summary
+    - Model summary should be outputed when just returning the object (overload __repr__)
