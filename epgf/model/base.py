@@ -1,6 +1,9 @@
 import jax
 import jax.numpy as jnp
-from typing import Dict, Any, Callable, Set, Optional
+from typing import Dict, Any, Callable, Set, Optional, TypeAlias
+
+# Type aliases for clarity
+ParamName: TypeAlias = str
 
 
 class Model:
@@ -13,11 +16,11 @@ class Model:
 
     Attributes
     ----------
-    fixed_params : dict
+    fixed_params : Dict[ParamName, Any]
         Dictionary of fixed parameter values
-    infer_params_defaults : dict
+    infer_params_defaults : Dict[ParamName, Any]
         Dictionary of default values for inferred parameters
-    time_varying : set
+    time_varying : Set[ParamName]
         Set of parameter names that vary over time (have temporal dimension)
     """
 
@@ -34,7 +37,7 @@ class Model:
         self.virtual_params_resolver = self._get_virtual_params_resolver()
         self.time_slicer = self._get_time_slicer()
 
-    def add_param(self, name: str, value: Any, param_type: str = 'fixed', time_varying: bool = False, transform: Optional[str] = None):
+    def add_param(self, name: ParamName, value: Any, param_type: str = 'fixed', time_varying: bool = False, transform: Optional[str] = None):
         """
         Add a parameter to the model by name.
 
@@ -54,6 +57,7 @@ class Model:
         transform : str, optional, {'log'}
             Transformation to apply. If 'log', the parameter will be stored in log-space
             for inference (e.g., HMC), but automatically exponentiated when used in the model.
+
         Raises
         ------
         ValueError
@@ -61,6 +65,7 @@ class Model:
             If transform is not None or 'log'
             If name already exists in param_names
             If transform='log' and value contains non-positive values
+
         Examples
         --------
         >>> model.add_param('R0', 1.5, param_type='fixed')
@@ -177,7 +182,7 @@ class Model:
             return param_func
         return decorator
 
-    def _get_virtual_params_resolver(self) -> Callable[[Dict[str, Any]], Dict[str, Any]]:
+    def _get_virtual_params_resolver(self) -> Callable[[Dict[ParamName, Any]], Dict[ParamName, Any]]:
         """
         Get a JIT-compiled function that resolves all virtual parameters.
 
@@ -203,18 +208,18 @@ class Model:
         fixed_params = self.fixed_params.copy()
         virtual_funcs = self._virtual_param_funcs.copy()
 
-        def resolve_virtual_params(infer_params: Dict[str, Any]) -> Dict[str, Any]:
+        def resolve_virtual_params(infer_params: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
             """
             Resolve all virtual parameters given inferred parameter values.
 
             Parameters
             ----------
-            infer_params : dict
+            infer_params : Dict[ParamName, Any]
                 Dictionary of inferred parameter values
 
             Returns
             -------
-            resolved : dict
+            resolved : Dict[ParamName, Any]
                 Dictionary containing all computed virtual parameters
             """
             params = fixed_params | infer_params
@@ -226,7 +231,7 @@ class Model:
 
         return resolve_virtual_params
 
-    def _get_time_slicer(self) -> Callable[[Dict[str, Any], int], Dict[str, Any]]:
+    def _get_time_slicer(self) -> Callable[[Dict[ParamName, Any], int], Dict[ParamName, Any]]:
         """
         Get a JIT-compiled function that extracts parameters at a specific time index.
 
@@ -256,20 +261,20 @@ class Model:
         # Capture current state
         time_varying = self.time_varying.copy()
 
-        def time_slice(params: Dict[str, Any], t_idx: int) -> Dict[str, Any]:
+        def time_slice(params: Dict[ParamName, Any], t_idx: int) -> Dict[ParamName, Any]:
             """
             Extract parameter values at a specific time index.
 
             Parameters
             ----------
-            params : dict
+            params : Dict[ParamName, Any]
                 Dictionary of all parameters (from resolver output)
             t_idx : int
                 Time index to extract
 
             Returns
             -------
-            sliced_params : dict
+            sliced_params : Dict[ParamName, Any]
                 Dictionary with time-varying params sliced at t_idx,
                 non-time-varying params unchanged
             """
@@ -293,34 +298,35 @@ class Model:
         self.virtual_params_resolver = self._get_virtual_params_resolver()
         self.time_slicer = self._get_time_slicer()
 
-    def get_param_names(self) -> Set[str]:
+    def get_param_names(self) -> Set[ParamName]:
         """
         Get a copy of all parameter names.
+
         Returns
         -------
-        param_names : set
+        param_names : Set[ParamName]
             Set of all parameter names (fixed, inferred, and virtual)
         """
         return self.param_names.copy()
 
-    def get_infer_params_defaults(self) -> Dict[str, Any]:
+    def get_infer_params_defaults(self) -> Dict[ParamName, Any]:
         """
         Get a copy of the default inferred parameter values.
 
         Returns
         -------
-        defaults : dict
+        defaults : Dict[ParamName, Any]
             Dictionary of default values for inferred parameters
         """
         return self.infer_params_defaults.copy()
 
-    def get_fixed_params(self) -> Dict[str, Any]:
+    def get_fixed_params(self) -> Dict[ParamName, Any]:
         """
         Get a copy of the fixed parameter values.
 
         Returns
         -------
-        defaults : dict
+        defaults : Dict[ParamName, Any]
             Dictionary of the fixed parameter values
         """
         return self.fixed_params.copy()
@@ -370,39 +376,3 @@ class Model:
                 lines.append(f"  {name}{tv_marker}")
 
         return "\n".join(lines)
-
-
-# Example usage
-if __name__ == "__main__":
-    # Create model and add parameters
-    model = Model()
-    model.add_param('R_baseline', 1.2, param_type='infer')
-    model.add_param('seasonality_amplitude', 0.3, param_type='fixed')
-    model.add_param('transmission_prob', 0.5, param_type='infer', transform='log')
-
-
-    # Define virtual parameters
-    @model.virtual_param(time_varying=True)
-    def reproduction_number(params):
-        # Example: time-varying reproduction number due to seasonality
-        nb_steps = 10
-        return params['R_baseline'] * (1 + jnp.linspace(0,1,nb_steps)*params['seasonality_amplitude'])
-
-
-    # Get compiled functions
-    virtual_params_resolver = model.virtual_params_resolver
-    time_slicer = model.time_slicer
-
-    # Use them
-    infer_params = {'R_baseline': 1., 'log_transmission_prob': jnp.log(0.4)}
-    virtual_params = virtual_params_resolver(infer_params)
-    all_params = model.get_fixed_params() | infer_params | virtual_params
-    params_at_t5 = time_slicer(all_params, 5)
-
-    print(model.summary())
-    print("\nInput for inferred parameters:")
-    print(infer_params)
-    print("\nResolved virtual parameters:")
-    print(virtual_params)
-    print("\nAll parameters at t=5:")
-    print(params_at_t5)

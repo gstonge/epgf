@@ -1,9 +1,10 @@
 import jax
 import jax.numpy as jnp
-from .base import Model
-from .surrogate import (normal_loglikelihood, normal_grad_loglikelihood,
-                        lognormal_loglikelihood, lognormal_grad_loglikelihood)
-from typing import List, Set, Optional, Any, Callable
+from .base import Model, ParamName
+from typing import List, Set, Optional, Any, Callable, TypeAlias
+
+# Type alias for clarity
+StateName: TypeAlias = str
 
 
 class EpiModel(Model):
@@ -15,45 +16,33 @@ class EpiModel(Model):
     states : set
         Set of compartmental state names. For each provided state, a corresponding
         'new_<state>' is automatically created (e.g., 'infectious' -> 'new_infectious')
-    contact_matrix : array
-        Contact matrix for age-structured models
-    nb_categories : int
-        Number of age/risk categories (last dimension of contact matrix)
+    num_categories : int
+        Number of categories for individuals (e.g., number of age groups)
     T : int
-        Number of time steps for model evolution
-    transitions : list
-        List of transition functions that modify state x in place
-    generative_processes : list
-        List of generative process functions with signature func(x, x_prev, params) -> None
+        Number of time steps for model evolution, determined by latest observable
+    transition_processes : list
+        List of transition process functions that modify state x in place
+    contagion_processes : list
+        List of contagion process functions with signature func(x, x_next, params) -> None
+    mobility_processes : list
+        List of mobility process functions that modify state x in place
     observables : list
         List of observable specifications
-    initial_conditions_func : callable or None
-        Function to set initial conditions with signature func(x, params) -> x
-    surrogate : str
-        Surrogate distribution for the loglikelihood calculation
+    initial_condition_func : callable or None
+        Function to set initial condition with signature func(x, params) -> x
     """
 
-    def __init__(self, states: List[str], T: int, contact_matrix: Optional[Any] = None,
-                 time_varying_contact: bool = False, infer_contact: bool = False,
-                 surrogate='normal'):
+    def __init__(self, states: List[StateName], num_categories: int):
         """
         Initialize the EpiModel.
 
         Parameters
         ----------
-        states : list of str
+        states : list of StateName
             List of compartmental state names. For each state, a corresponding
             'new_<state>' will be automatically created.
-        T : int
-            Number of time steps for model evolution
-        contact_matrix : array-like, optional
-            Contact matrix for age-structured models. Default is jnp.array([1.])
-        time_varying_contact : bool, default=False
-            Whether contact matrix varies over time
-        infer_contact : bool, default=False
-            Whether contact matrix should be inferred
-        surrogate : str, default='normal'
-            Surrogate distribution for the loglikelihood calculation
+        num_categories : int
+            Number of categories for individuals (e.g., number of age groups)
 
         Examples
         --------
@@ -62,27 +51,19 @@ class EpiModel(Model):
         >>> #                             'new_latent', 'new_infectious', 'new_recovered'}
         """
         super().__init__()
-        #contact matrix among categories of individuals
-        if contact_matrix is None:
-            contact_matrix = jnp.array([1.])
-        self.nb_categories = contact_matrix.shape[-1]
 
+        self.num_categories = num_categories
         self.states = set(states)
-        self.surrogate = surrogate
         # Automatically create new_<state> for each state
         self.new_states = {f'new_{state}' for state in states}
         self.states.update(self.new_states)
-        # Create state to index mapping
-        self.state_to_idx = {state: idx for idx, state in enumerate(sorted(self.states))}
-        self.T = T
-        self.transitions = []
-        self.generative_processes = []
-        self.observables = []
-        self.initial_conditions_func = None
 
-        param_type = 'infer' if infer_contact else 'fixed'
-        self.add_param('contact_matrix', contact_matrix, param_type=param_type,
-                       time_varying=time_varying_contact)
+        self.T = 1 #default
+        self.transition_processes = []
+        self.contagion_processes = []
+        self.mobility_processes = []
+        self.observables = []
+        self.initial_condition_func = None
 
         self._rebuild() #redefine jit compiled functions
 
@@ -91,67 +72,100 @@ class EpiModel(Model):
         """
         Decorator for adding custom transition functions.
         Transition functions should have signature: func(x, params) -> None
-        where x is a dict mapping state names to arrays of shape (nb_categories,)
+        where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values. The function modifies x in place.
+
         Returns
         -------
         decorator : callable
             Decorator function that registers the transition
+
         Examples
         --------
         >>> @model.transition()
         >>> def recovery(x, params):
-        >>>     recovery_prob = params['gamma']
-        >>>     x['infectious'] = x['infectious'] * (1 - recovery_prob) + x['recovered'] * recovery_prob
+        >>>     p = params['recovery_prob']
+        >>>     x['infectious'] = x['infectious'] * (1 - p) + x['recovered'] * p
         """
         def decorator(transition_func: Callable) -> Callable:
-            self.transitions.append(transition_func)
+            self.transition_processes.append(transition_func)
             self._rebuild()
             return transition_func
         return decorator
 
-    def generative(self):
+    def contagion(self):
         """
-        Decorator for adding custom generative process functions.
-        Generative process functions should have signature: func(x, x_prev, params) -> None
-        where x, x_prev are dict mapping state names to arrays of shape (nb_categories,)
+        Decorator for adding custom contagion process functions.
+        Contagion process functions should have signature: func(x, x_next, params) -> None
+        where x, x_next are dict mapping state names to arrays of shape (num_categories,)
         params is a dict of parameter values.
         The function modifies x in place.
+
         Returns
         -------
         decorator : callable
-            Decorator function that registers the generative process
+            Decorator function that registers the contagion process
+
         Examples
         --------
-        >>> @model.generative()
-        >>> def infection(x, x_prev, params):
-        >>>     transmission_prob = params['beta']
-        >>>     contact_matrix = params['contact_matrix']
-        >>>     x['infectious'] *= jnp.exp(transmission_prob * contact_matrix @ (x_prev['latent'] - 1))
+        >>> @model.contagion()
+        >>> def infection(x, x_next, params):
+        >>>     p = params['transmission_prob']
+        >>>     C = params['contact_matrix']
+        >>>     x['infectious'] *= jnp.exp(p * C @ (x_next['latent'] - 1))
         """
-        def decorator(generative_func: Callable) -> Callable:
-            self.generative_processes.append(generative_func)
+        def decorator(contagion_func: Callable) -> Callable:
+            self.contagion_processes.append(contagion_func)
             self._rebuild()
-            return generative_func
+            return contagion_func
         return decorator
 
-    def add_transition(self, source: str, target: str, param_name: str) -> None:
+    def mobility(self):
+        """
+        Decorator for adding custom mobility functions.
+        Mobility functions should have signature: func(x, params) -> None
+        where x is a dict mapping state names to arrays of shape (num_categories,)
+        and params is a dict of parameter values. The function modifies x in place.
+
+        Returns
+        -------
+        decorator : callable
+            Decorator function that registers the mobility
+
+        Examples
+        --------
+        >>> @model.mobility()
+        >>> def mobility_infectious(x, params):
+        >>>     M = params['mobility_matrix']
+        >>>     x['infectious'] = M @ x['infectious']
+        """
+        def decorator(mobility_func: Callable) -> Callable:
+            self.mobility_processes.append(mobility_func)
+            self._rebuild()
+            return mobility_func
+        return decorator
+
+
+    def add_transition(self, source: StateName, target: StateName, transition_prob: ParamName) -> None:
         """
         Add a transition from source to target state.
         Creates a transition function that moves individuals from source to target
-        with prob specified by the parameter.
+        with probability specified by the parameter.
+
         Parameters
         ----------
-        source : str
+        source : StateName
             Source state name
-        target : str
+        target : StateName
             Target state name
-        param_name : str
-            Name of the parameter controlling transition prob
+        transition_prob : ParamName
+            Name of the parameter controlling transition probability
+
         Raises
         ------
         ValueError
-            If source or target not in states, or param_name not in parameters
+            If source or target not in states, or transition_prob not in parameters
+
         Examples
         --------
         >>> model.add_transition('latent', 'infectious', 'progression_prob')
@@ -160,120 +174,176 @@ class EpiModel(Model):
             raise ValueError(f"Source state '{source}' not in model states")
         if target not in self.states:
             raise ValueError(f"Target state '{target}' not in model states")
-        if param_name not in self.param_names:
-            raise ValueError(f"Parameter '{param_name}' not in model parameters")
+        if transition_prob not in self.param_names:
+            raise ValueError(f"Parameter '{transition_prob}' not in model parameters")
 
         def transition_func(x, params):
-            param = params[param_name]
-            x[source] = x[source] * (1 - param) + x["new_"+target] * x[target] * param
+            p = params[transition_prob]
+            x[source] = x[source] * (1 - p) + x["new_"+target] * x[target] * p
 
-        self.transitions.append(transition_func)
+        self.transition_processes.append(transition_func)
         self._rebuild()
 
-    def add_generative_process(self, source: str, target: str, param_name: str) -> None:
+    def add_contagion(self, source: StateName, target: StateName, transmission_prob: ParamName,
+                            contact_matrix: ParamName) -> None:
         """
-        Add a contact-based generative process where source state generate new target states.
-        Uses the PGF associated to a Poisson distribution.
+        Add a contagion-based process where source state generate new target states through contacts.
+        Contacts between individuals of different categories are controlled by the contact matrix.
+        The transmission probability controls whether a contact generates a new target state.
+        Uses a Poisson distribution for the number of contacts.
+
+        Notes
+        -----
+        We are considering a branching process, depletion of susceptible is not accounted for.
+
         Parameters
         ----------
-        source : str
+        source : StateName
             Source state name (e.g., 'infectious')
-        target : str
+        target : StateName
             Target state name (e.g., 'latent')
-        param_name : str
-            Name of the parameter controlling transmission prob
+        transmission_prob : ParamName
+            Name of the parameter controlling transmission probability
+        contact_matrix : ParamName
+            Name of the parameter for the contact matrix between categories of individuals
+
         Raises
         ------
         ValueError
-            If source or target not in states, or param_name not in parameters
+            If source or target not in states, or transition_prob or contact_matrix not in parameters
+
         Examples
         --------
-        >>> model.add_generative_process('infectious', 'latent', 'transmission_prob')
+        >>> model.add_contagion('infectious', 'latent', 'transmission_prob', 'contact_matrix')
         """
         if source not in self.states:
             raise ValueError(f"Source state '{source}' not in model states")
         if target not in self.states:
             raise ValueError(f"Target state '{target}' not in model states")
-        if param_name not in self.param_names:
-            raise ValueError(f"Parameter '{param_name}' not in model parameters")
+        if transmission_prob not in self.param_names:
+            raise ValueError(f"Parameter '{transmission_prob}' not in model parameters")
+        if contact_matrix not in self.param_names:
+            raise ValueError(f"Parameter '{contact_matrix}' not in model parameters")
 
-        def generative_func(x, x_prev, params):
-            param = params[param_name]
-            contact_matrix = params['contact_matrix']
-            x[source] *= jnp.exp(param * contact_matrix @ (x_prev["new_"+target] * x_prev[target] - 1))
 
-        self.generative_processes.append(generative_func)
+        def contagion_func(x, x_next, params):
+            p = params[transmission_prob]
+            C = params[contact_matrix]
+            x[source] *= jnp.exp(p * C @ (x_next["new_"+target] * x_next[target] - 1))
+
+        self.contagion_processes.append(contagion_func)
         self._rebuild()
 
-    def add_observable(self, state: str, tobs: List[int], categories: Optional[Any] = None,
+
+    def add_mobility(self, source: StateName, mobility_matrix: ParamName) -> None:
+        """
+        Add mobility process for individuals of source state.
+        Creates a mobility function that changes the category of individuals, determined by
+        the mobility matrix.
+
+        Parameters
+        ----------
+        source : StateName
+            Source state name
+        mobility_matrix : ParamName
+            Name of the parameter for the mobility matrix between categories of individuals
+
+        Raises
+        ------
+        ValueError
+            If source not in states, or mobility_matrix not in parameters
+
+        Examples
+        --------
+        >>> model.add_mobility('latent', 'mobility_matrix')
+        """
+        if source not in self.states:
+            raise ValueError(f"Source state '{source}' not in model states")
+        if mobility_matrix not in self.param_names:
+            raise ValueError(f"Parameter '{mobility_matrix}' not in model parameters")
+
+        def mobility_func(x, params):
+            M = params[mobility_matrix]
+            x[source] = M @ x[source]
+
+        self.mobility_processes.append(mobility_func)
+        self._rebuild()
+
+
+    def add_observable(self, state: StateName, t_obs: List[int], categories: Optional[Any] = None,
                       func: Optional[Callable] = None) -> None:
         """
         Add an observable to the model.
+
         Parameters
         ----------
-        state : str
+        state : StateName
             State name
-        tobs : list of int
+        t_obs : list of int
             Time observation points
         categories : array-like, optional
             Category indices to observe. Default is all categories.
         func : callable, optional
             Function with signature func(y, params) -> scalar. Default is identity (returns y).
+
         Raises
         ------
         ValueError
             If state not in model states
+
         Examples
         --------
-        >>> model.add_observable('infectious', [10, 20, 30])
+        >>> model.add_observable('new_infectious', [10, 20, 30])
         """
         if state not in self.states:
             raise ValueError(f"State '{state}' not in model states")
 
         # Apply defaults
         if categories is None:
-            categories = jnp.arange(self.nb_categories)
+            categories = jnp.arange(self.num_categories)
         if func is None:
             func = lambda y, params: y
 
         # Preprocess and store
         self.observables.append({
             'state': state,
-            'tobs': jnp.atleast_1d(jnp.array(tobs)),
+            't_obs': jnp.atleast_1d(jnp.array(t_obs)),
             'categories': jnp.array(categories),
             'func': func
         })
+        self.T = max(self.T, int(jnp.max(t_obs))) # Update maximal time for recursive evaluation
         self._rebuild()
 
     def _get_observables_function(self) -> Callable:
         """
         Get a JIT-compiled function that computes observables.
+
         Returns
         -------
         observables_function : callable
             JIT-compiled function with signature observables_function(y, params) -> obs
         """
         observables_info = self.observables.copy()
-        nb_categories = self.nb_categories
+        num_categories = self.num_categories
         states = sorted(self.states)
         T = self.T
 
         # Pre-process: group observables by state for batched updates
-        state_obs_map = {}  # {state: [(obs_idx, tobs, categories, func), ...]}
+        state_obs_map = {}
         for i, info in enumerate(observables_info):
             state = info['state']
             if state not in state_obs_map:
                 state_obs_map[state] = []
             state_obs_map[state].append({
                 'obs_idx': i,
-                'tobs': info['tobs'],
+                't_obs': info['t_obs'],
                 'categories': info['categories'],
                 'func': info['func']
             })
 
         def observables_function(y, params):
-            # Initialize obs as dict of 2D arrays: {state: array(T, nb_categories)}
-            obs = {state: jnp.ones((T, nb_categories)) for state in states}
+            # Initialize obs as dict of 2D arrays: {state: array(T, num_categories)}
+            obs = {state: jnp.ones((T, num_categories)) for state in states}
 
             # Process observables grouped by state
             for state, obs_list in state_obs_map.items():
@@ -284,16 +354,16 @@ class EpiModel(Model):
                     obs_idx = obs_info['obs_idx']
                     func_value = obs_info['func'](y[obs_idx], params)
                     categories = obs_info['categories']
-                    tobs_array = obs_info['tobs'] - 1
+                    t_obs_array = obs_info['t_obs'] - 1
 
                     # Create boolean mask for conditional update (avoids advanced indexing)
                     time_indices = jnp.arange(T)[:, None]  # Shape (T, 1)
-                    cat_indices = jnp.arange(nb_categories)[None, :]  # Shape (1, nb_categories)
+                    cat_indices = jnp.arange(num_categories)[None, :]  # Shape (1, num_categories)
 
                     # Mask is True where we should multiply by func_value
-                    time_mask = jnp.isin(time_indices, tobs_array)  # Shape (T, 1)
-                    cat_mask = jnp.isin(cat_indices, categories)  # Shape (1, nb_categories)
-                    mask = time_mask & cat_mask  # Shape (T, nb_categories)
+                    time_mask = jnp.isin(time_indices, t_obs_array)  # Shape (T, 1)
+                    cat_mask = jnp.isin(cat_indices, categories)  # Shape (1, num_categories)
+                    mask = time_mask & cat_mask  # Shape (T, num_categories)
 
                     # Apply conditional update
                     state_obs = jnp.where(mask, state_obs * func_value, state_obs)
@@ -305,26 +375,31 @@ class EpiModel(Model):
         return observables_function
 
 
-
     def _get_step_function(self) -> Callable:
         """
-        Get a JIT-compiled step function that applies all transitions and generative processes.
+        Get a JIT-compiled step function that applies all transition, contagion, and mobility processes.
+
         Returns
         -------
         step : callable
             JIT-compiled function with signature step(x, params) -> x
         """
-        transitions = self.transitions.copy()
-        generative_processes = self.generative_processes.copy()
+        transition_processes = self.transition_processes.copy()
+        contagion_processes = self.contagion_processes.copy()
+        mobility_processes = self.mobility_processes.copy()
+
         new_states = self.new_states.copy()
-        reset = jnp.ones(self.nb_categories)
+        reset = jnp.ones(self.num_categories)
 
         def step(x, params):
-            x_prev = x.copy()
-            for transition in transitions:
-                transition(x, params)
-            for generative in generative_processes:
-                generative(x, x_prev, params)
+            x_next = x.copy() #since going backward in time, x represents states at next time
+            for transition_func in transition_processes:
+                transition_func(x, params)
+            for contagion_func in contagion_processes:
+                contagion_func(x, x_next, params)
+            for mobility_func in mobility_processes:
+                mobility_func(x, params)
+
             #new states are reset at the end of a day
             for new_state in new_states:
                 x[new_state] = reset.copy()
@@ -335,6 +410,7 @@ class EpiModel(Model):
     def _get_cgf(self) -> Callable:
         """
         Get a JIT-compiled CGF function that evolves the system over T time steps.
+
         Returns
         -------
         cgf : callable
@@ -344,11 +420,11 @@ class EpiModel(Model):
         virtual_params_resolver = self.virtual_params_resolver
         time_slicer = self.time_slicer
         step_function = self.step_function
-        initial_conditions_func = self.initial_conditions_func
+        initial_condition_func = self.initial_condition_func
         observables_function = self.observables_function
         T = self.T
         #initialize state variables (and marginalize on them)
-        x0 = {state: jnp.ones(self.nb_categories) for state in self.states}
+        x0 = {state: jnp.ones(self.num_categories) for state in self.states}
 
         @jax.jit
         def cgf(y, infer_params):
@@ -372,75 +448,21 @@ class EpiModel(Model):
                 return step_function(x, params_t), None
 
             x, _ = jax.lax.scan(body_fn, x, (time_indices_reversed, obs_reversed))
-            x = initial_conditions_func(x, params)
+            x = initial_condition_func(x, params)
 
             return jax.tree.map(jnp.log, x)
 
         return cgf
 
-    def _get_loglikelihood(self):
-        """
-        Create log-likelihood function for parameter estimation.
 
-        Returns
-        -------
-        loglikelihood : callable
-            JAX-compiled loglikelihood(infer_params, data) function
-        """
-        if self.surrogate == 'normal':
-            @jax.jit
-            def loglikelihood(infer_params, data):
-                mean = self.mean(infer_params)
-                cov = self.cov(infer_params)
-                return normal_loglikelihood(mean, cov, data)
-        elif self.surrogate == 'lognormal':
-            @jax.jit
-            def loglikelihood(infer_params, data, translation=-0.5):
-                mean = self.mean(infer_params)
-                cov = self.cov(infer_params)
-                return lognormal_loglikelihood(mean, cov, data, translation)
-        else:
-            raise ValueError(f"Unknown surrogate: {self.surrogate}")
-
-        return loglikelihood
-
-    def _get_grad_loglikelihood(self):
-        """
-        Create analytical gradient of log-likelihood function.
-        Computes the gradient with respect to infer_params using analytical expressions.
-        Returns
-        -------
-        grad_loglikelihood : callable
-            JAX-compiled grad_loglikelihood(infer_params, data) function
-        """
-        if self.surrogate == 'normal':
-            @jax.jit
-            def grad_loglikelihood(infer_params, data):
-                mean = self.mean(infer_params)
-                dmean = self.dmean(infer_params)
-                cov = self.cov(infer_params)
-                dcov = self.dcov(infer_params)
-                return normal_grad_loglikelihood(mean, dmean, cov, dcov, data)
-        elif self.surrogate == 'lognormal':
-            @jax.jit
-            def grad_loglikelihood(infer_params, data, translation=-0.5):
-                mean = self.mean(infer_params)
-                dmean = self.dmean(infer_params)
-                cov = self.cov(infer_params)
-                dcov = self.dcov(infer_params)
-                return lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation)
-        else:
-            raise ValueError(f"Unknown surrogate: {self.surrogate}")
-
-        return grad_loglikelihood
 
     def _rebuild(self) -> None:
         """
         Rebuild all compiled functions after model changes.
         """
         super()._rebuild()
-        self.step_function = self._get_step_function()
         self.observables_function = self._get_observables_function()
+        self.step_function = self._get_step_function()
         self.cgf = self._get_cgf()
 
         # Define mean, cov and derivative with respect to infer params
@@ -450,129 +472,31 @@ class EpiModel(Model):
         self.dmean = lambda infer_params: jax.jacfwd(jax.jacfwd(self.cgf), argnums=1)(y,infer_params)
         self.dcov = lambda infer_params: jax.jacfwd(jax.jacfwd(jax.jacfwd(self.cgf)), argnums=1)(y,infer_params)
 
-        # Define loglikelihood based on a surrogate distribution
-        self.loglikelihood = self._get_loglikelihood()
-        self.grad_loglikelihood = self._get_grad_loglikelihood()
 
-
-
-    def set_initial_conditions(self, init_func: Callable) -> None:
+    def initial_condition(self):
         """
-        Set the initial conditions function for the model.
-        Parameters
-        ----------
-        init_func : callable
-            Function with signature func(x, params) -> x that sets initial conditions
-        Examples
-        --------
-        >>> def init(x, params):
-        >>>     x['infectious'] = jnp.ones(model.nb_categories) * 10
-        >>>     return x
-        >>> model.set_initial_conditions(init)
-        """
-        self.initial_conditions_func = init_func
-        self._rebuild()
+        Decorator for setting initial condition function.
+        Initial condition function should have signature: func(x, params) -> float
+        where x is a dict mapping state names to arrays of shape (num_categories,)
+        and params is a dict of parameter values.
 
-    def initial_conditions(self):
-        """
-        Decorator for setting initial conditions function.
-        Initial conditions function should have signature: func(x, params) -> x
-        where x is a dict mapping state names to arrays of shape (nb_categories,)
-        and params is a dict of parameter values. The function returns modified x.
+        Notes
+        -----
+        Only one initial condition function can be set.
+
         Returns
         -------
         decorator : callable
-            Decorator function that registers the initial conditions
+            Decorator function that registers the initial condition
         Examples
         --------
-        >>> @model.initial_conditions()
+        >>> @model.initial_condition()
         >>> def init(x, params):
-        >>>     return x['infectious']**10
+        >>>     return jnp.mean(x['infectious'])**10
 
         """
         def decorator(init_func: Callable) -> Callable:
-            self.initial_conditions_func = init_func
+            self.initial_condition_func = init_func
             self._rebuild()
             return init_func
         return decorator
-
-
-if __name__ == "__main__":
-    # Create a simple SLIR model
-    model = EpiModel(states=['latent', 'infectious', 'recovered'], T=90)
-
-    # Add fixed parameters
-    model.add_param('progress_prob', 0.2, param_type='fixed')
-    model.add_param('recovery_prob', 0.3, param_type='fixed')
-    model.add_param('transmission_prob', 0.5, param_type='infer')
-
-    # Add transitions
-    model.add_transition('latent', 'infectious', 'progress_prob')
-    model.add_transition('infectious', 'recovered', 'recovery_prob')
-
-    # Add generative process
-    model.add_generative_process('infectious', 'latent', 'transmission_prob')
-
-    @model.initial_conditions()
-    def init(x, params):
-        return jnp.mean(x['infectious'])**10
-
-    # Add observables
-    print("\nTesting observables:")
-    for w in range(10):
-        model.add_observable('new_latent', jnp.arange(w*7+1,(w+1)*7+1)) #weekly
-
-
-    # Inferred params for testing
-    infer_params = {'transmission_prob': 0.4}
-
-    #try model cgf
-    print("Testing CGF:")
-    mean = model.mean(infer_params)
-    cov = model.cov(infer_params)
-
-    print("Mean vector",mean)
-    print("Covariance matrix",cov)
-
-    # Speed test
-    #===============================
-    print("\nSpeed test (10 runs):")
-    import time
-
-    # Test mean calculation
-    start = time.time()
-    for _ in range(10):
-        _ = model.mean(infer_params)
-    mean_time = (time.time() - start) / 10
-    print(f"Mean: {mean_time*1000:.2f} ms")
-
-    # Test covariance calculation
-    start = time.time()
-    for _ in range(10):
-        _ = model.cov(infer_params)
-    cov_time = (time.time() - start) / 10
-    print(f"Covariance: {cov_time*1000:.2f} ms")
-
-    # Test likelihood
-    data = mean.copy()
-    ll = model.loglikelihood(infer_params,data)
-    grad_ll = model.grad_loglikelihood(infer_params,data)
-
-    print("log-likelihood",ll)
-    print("Gradient log-likelihood",grad_ll)
-
-    # Test log-likelhood speed
-    start = time.time()
-    for _ in range(10):
-        _ = model.loglikelihood(infer_params,data)
-    ll_time = (time.time() - start) / 10
-    print(f"Log-likelihood: {ll_time*1000:.2f} ms")
-
-    # Test covariance calculation
-    start = time.time()
-    for _ in range(10):
-        _ = model.grad_loglikelihood(infer_params,data)
-    grad_ll_time = (time.time() - start) / 10
-    print(f"Gradient log-loglikelihood: {grad_ll_time*1000:.2f} ms")
-
-

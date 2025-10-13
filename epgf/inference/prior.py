@@ -1,70 +1,107 @@
 """
-The module is optimized with JAX for efficient automatic differentiation and JIT compilation.
+Prior distribution factories for Bayesian inference.
 
-Classes:
-    LogGamma_prior: Class to define a log-gamma prior
-    Laplace_prior: Class to define a Laplace log prior
-    Normal_prior: Class to define a normal log prior
-    Exponential_prior: Class to define an exponential log prior
+The module provides function factories that create log-prior functions
+optimized with JAX for efficient automatic differentiation and JIT compilation.
 
-Functions in each Class:
-    logprior: Log-probability density function of the Gaussian prior
-    grad_logprior: Analytical gradient of the log-prior for efficient optimization
+Functions:
+    LogGammaLogPrior: Factory for log-gamma prior (for log-transformed positive parameters)
+    LaplaceLogPrior: Factory for Laplace prior
+    NormalLogPrior: Factory for normal prior
 """
-
 
 import jax
 import jax.numpy as jnp
+from ..model.base import ParamName
 
-class LogGammaPrior:
+
+def LogGammaLogPrior(key: ParamName, shape: float, scale: float):
     """
-    Simple log-gamma prior for a single scalar parameter
+    Create a log-gamma prior for a single parameter.
 
     This represents a prior distribution for a log-transformed positive parameter.
     If X ~ Gamma(shape, scale), then Y = log(X) follows this distribution.
-    
-    Attributes:
-        key:        Name of the parameter for which we want to define the prior inside the infer_params dict 
-        shape:      Shape parameter (alpha > 0)
-        scale:      Scale parameter (theta > 0)
+
+    Parameters
+    ----------
+    key : ParamName
+        Name of the parameter in the infer_params dict
+    shape : float
+        Shape parameter (alpha > 0)
+    scale : float
+        Scale parameter (theta > 0)
+
+    Returns
+    -------
+    logprior : callable
+        JIT-compiled function with signature logprior(infer_params) -> scalar
+
+    Examples
+    --------
+    >>> logprior_beta = LogGammaLogPrior('log_beta', shape=2.0, scale=1.0)
+    >>> lp = logprior_beta({'log_beta': 0.5})
     """
+    def logprior(infer_params):
+        return (-jax.scipy.special.gammaln(shape) - shape * jnp.log(scale) +
+                shape * infer_params[key] - jnp.exp(infer_params[key])/scale)
 
-    def __init__(self, key, shape, scale):
-        # shape and scale are hyperparameters for the gamma prior
-        # key is the name of the parameter for which we want to define the prior inside the infer_params dict
-        self.logprior = jax.jit(lambda infer_params: (-jax.scipy.special.gammaln(shape) - shape * jnp.log(scale) + 
-                shape * infer_params[key] - jnp.exp(infer_params[key])/scale))
-        self.grad_logprior = jax.grad(self.logprior)
+    return jax.jit(logprior)
 
 
-
-class LaplacePrior:
+def LaplaceLogPrior(key: ParamName, loc: float, scale: float):
     """
-    Simple Laplace log prior for a single scalar parameter
+    Create a Laplace prior for a single parameter.
 
-    
-    Attributes:
-        key:        Name of the parameter for which we want to define the prior inside the infer_params dict 
-        loc:        Location parameter (center)
-        scale:      Scale parameter (spread)
+    Parameters
+    ----------
+    key : ParamName
+        Name of the parameter in the infer_params dict
+    loc : float
+        Location parameter (center)
+    scale : float
+        Scale parameter (spread > 0)
+
+    Returns
+    -------
+    logprior : callable
+        JIT-compiled function with signature logprior(infer_params) -> scalar
+
+    Examples
+    --------
+    >>> logprior_alpha = LaplaceLogPrior('alpha', loc=0.0, scale=1.0)
+    >>> lp = logprior_alpha({'alpha': 0.5})
     """
+    def logprior(infer_params):
+        return -jnp.log(2 * scale) - jnp.abs(infer_params[key] - loc) / scale
 
-    def __init__(self, key, loc, scale):
-        self.logprior = jax.jit(lambda infer_params: -jnp.log(2 * scale) - jnp.abs(infer_params[key] - loc) / scale)
-        self.grad_logprior = jax.grad(self.logprior)
+    return jax.jit(logprior)
 
-class NormalPrior:
+
+def NormalLogPrior(key: ParamName, mean: float, std: float):
     """
-    Simple Normal log prior for a single scalar parameter
+    Create a normal prior for a single parameter.
 
-    Attributes:
-        key:        Name of the parameter for which we want to define the prior inside the infer_params dict 
-        mean:       Mean parameter 
-        std:        Standard deviation parameter 
+    Parameters
+    ----------
+    key : ParamName
+        Name of the parameter in the infer_params dict
+    mean : float
+        Mean parameter
+    std : float
+        Standard deviation parameter (> 0)
+
+    Returns
+    -------
+    logprior : callable
+        JIT-compiled function with signature logprior(infer_params) -> scalar
+
+    Examples
+    --------
+    >>> logprior_gamma = NormalLogPrior('gamma', mean=0.0, std=1.0)
+    >>> lp = logprior_gamma({'gamma': 0.5})
     """
+    def logprior(infer_params):
+        return (-0.5 * jnp.log(2 * jnp.pi) - jnp.log(std) -
+                0.5 * ((infer_params[key] - mean) / std)**2)
 
-    def __init__(self, key, mean, std):
-        self.logprior = jax.jit(lambda infer_params: -0.5 * jnp.log(2 * jnp.pi) - jnp.log(std) - 0.5 * ((infer_params[key] - mean ) / std)**2)
-        self.grad_logprior = jax.grad(self.logprior)
-
-
+    return jax.jit(logprior)

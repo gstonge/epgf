@@ -21,7 +21,7 @@ def map_estimate(posterior_fn, x0, lr=0.1, rtol=1e-8, max_iter=1000):
     Minimizes the negative log-posterior.
 
     Args:
-        posterior_fn (callable): Log-posterior function to maximize. Should take
+        posterior_fn (callable): posterior/log-posterior function to maximize. Should take
             a parameter vector and return a scalar log-probability.
         x0 (dict): Initial parameter values for optimization.
         lr (float, optional): Learning rate for Adam optimizer. Defaults to 0.01.

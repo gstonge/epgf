@@ -2,70 +2,69 @@
 Posterior distribution factory for epidemic inference.
 
 This module provides a factory to create log-posterior functions by combining
-cumulative generating functions (CGF) with priors. The resulting
-function uses custom VJP (Vector-Jacobian product) definition for efficient
-gradient computation in optimization and sampling algorithms.
+a log-likelihood function with log-prior functions. The resulting function
+is JIT-compiled for efficient computation in optimization and sampling algorithms.
 
 Functions:
-    Logposterior: Factory function to create log-posterior with custom gradients
+    LogPosterior: Factory function to create log-posterior
 """
 
 import jax
 import jax.numpy as jnp
-import scipy
-import numpy as np
-from functools import reduce
 
 
-def Logposterior(data, model, *priors):
-    """Create a log-posterior function.
-
-    Factory function that combines a cumulative generating function (likelihood model)
-    with prior objects to create a log-posterior (unnormalized) function. The resulting
-    function uses custom VJP definition with analytical gradients for efficient
-    automatic differentiation.
-
-    Args:
-        model: EpiModel object with loglikelihood and grad_loglikelihood methods
-        data: Data to be passed to the likelihood function
-        priors: Prior objects with logprior and grad_logprior methods
-
-    Returns:
-        callable: Unnormalized log-posterior function with signature logposterior(infer_params)
-                  that computes log(likelihood) + log(prior) with custom analytical gradients
-
-                  The logposterior function takes infer_params, a dictionary of parameters as arguments.
+def LogPosterior(data, loglikelihood, *logpriors):
     """
+    Create a log-posterior function.
 
-    @jax.custom_vjp
+    Factory function that combines a log-likelihood function with prior functions
+    to create an unnormalized log-posterior function. The loglikelihood function
+    should have custom gradients defined (e.g., via @jax.custom_vjp), which will
+    be automatically used by JAX's autodiff when computing gradients of the posterior.
+
+    Parameters
+    ----------
+    data : array-like
+        Observed data to be passed to the likelihood function
+    loglikelihood : callable
+        Log-likelihood function with signature loglikelihood(infer_params, data) -> scalar
+        Should have custom VJP defined for efficient gradients
+    *logpriors : callable
+        Variable number of log-prior functions, each with signature
+        logprior(infer_params) -> scalar
+
+    Returns
+    -------
+    logposterior : callable
+        JIT-compiled unnormalized log-posterior function with signature
+        logposterior(infer_params) -> scalar
+        Computes log(likelihood) + sum(log(priors))
+
+    Examples
+    --------
+    >>> from epgf.model.likelihood import LogLikelihood
+    >>> from epgf.inference.prior import NormalLogPrior, LogGammaLogPrior
+    >>>
+    >>> # Create likelihood
+    >>> loglikelihood = LogLikelihood(model, surrogate='lognormal')
+    >>>
+    >>> # Create priors
+    >>> logprior_beta = LogGammaLogPrior('log_beta', shape=2.0, scale=1.0)
+    >>> logprior_gamma = NormalLogPrior('gamma', mean=0.0, std=1.0)
+    >>>
+    >>> # Create posterior
+    >>> logposterior = LogPosterior(data, loglikelihood, logprior_beta, logprior_gamma)
+    >>>
+    >>> # Use it
+    >>> lp = logposterior(infer_params)
+    >>> grad_lp = jax.grad(logposterior)(infer_params)
+    """
     def logposterior(infer_params):
-        """Log posterior = log likelihood + log prior"""
-        ll = model.loglikelihood(infer_params, data)
-        lp = sum([prior.logprior(infer_params) for prior in priors])
+        ll = loglikelihood(infer_params, data)
+        if logpriors:
+            lp = jnp.sum(jnp.array([logprior(infer_params) for logprior in logpriors]))
+        else:
+            lp = 0.0
         return ll + lp
 
-    def logposterior_fwd(infer_params):
-        """Forward pass: compute primal output and save residuals for backward pass"""
-        primal_out = logposterior(infer_params)
-        return primal_out, infer_params
-
-    def logposterior_bwd(infer_params, g):
-        """Backward pass: compute gradient using analytical derivatives"""
-        # Compute analytical gradients for loglikelihood and logprior
-        grad_ll = model.grad_loglikelihood(infer_params, data)
-        grad_lps = [prior.grad_logprior(infer_params) for prior in priors]
-
-        # Combine gradients element-wise using functools.reduce
-        gradient = reduce(
-            lambda acc, grad: jax.tree.map(lambda x, y: x + y, acc, grad),
-            grad_lps + [grad_ll]
-        )
-
-        # Scale by cotangent g (scalar from upstream)
-        gradient_scaled = jax.tree.map(lambda grad_val: grad_val * g, gradient)
-
-        return (gradient_scaled,)
-
-    logposterior.defvjp(logposterior_fwd, logposterior_bwd)
-
-    return logposterior
+    return jax.jit(logposterior)
