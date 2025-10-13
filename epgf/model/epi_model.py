@@ -16,16 +16,14 @@ class EpiModel(Model):
     states : set
         Set of compartmental state names. For each provided state, a corresponding
         'new_<state>' is automatically created (e.g., 'infectious' -> 'new_infectious')
-    contact_matrix : array
-        Contact matrix for age-structured models
     num_categories : int
         Number of categories for individuals (e.g., number of age groups)
     T : int
         Number of time steps for model evolution, determined by latest observable
     transition_processes : list
         List of transition process functions that modify state x in place
-    contact_processes : list
-        List of contact process functions with signature func(x, x_next, params) -> None
+    contagion_processes : list
+        List of contagion process functions with signature func(x, x_next, params) -> None
     mobility_processes : list
         List of mobility process functions that modify state x in place
     observables : list
@@ -53,9 +51,8 @@ class EpiModel(Model):
         >>> #                             'new_latent', 'new_infectious', 'new_recovered'}
         """
         super().__init__()
-        #contact matrix among categories of individuals
-        self.num_categories = num_categories
 
+        self.num_categories = num_categories
         self.states = set(states)
         # Automatically create new_<state> for each state
         self.new_states = {f'new_{state}' for state in states}
@@ -63,7 +60,7 @@ class EpiModel(Model):
 
         self.T = 1 #default
         self.transition_processes = []
-        self.contact_processes = []
+        self.contagion_processes = []
         self.mobility_processes = []
         self.observables = []
         self.initial_condition_func = None
@@ -77,6 +74,7 @@ class EpiModel(Model):
         Transition functions should have signature: func(x, params) -> None
         where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values. The function modifies x in place.
+
         Returns
         -------
         decorator : callable
@@ -95,30 +93,31 @@ class EpiModel(Model):
             return transition_func
         return decorator
 
-    def contact(self):
+    def contagion(self):
         """
-        Decorator for adding custom contact process functions.
-        Generative process functions should have signature: func(x, x_next, params) -> None
+        Decorator for adding custom contagion process functions.
+        Contagion process functions should have signature: func(x, x_next, params) -> None
         where x, x_next are dict mapping state names to arrays of shape (num_categories,)
         params is a dict of parameter values.
         The function modifies x in place.
+
         Returns
         -------
         decorator : callable
-            Decorator function that registers the contact process
+            Decorator function that registers the contagion process
 
         Examples
         --------
-        >>> @model.contact()
+        >>> @model.contagion()
         >>> def infection(x, x_next, params):
         >>>     p = params['transmission_prob']
         >>>     C = params['contact_matrix']
         >>>     x['infectious'] *= jnp.exp(p * C @ (x_next['latent'] - 1))
         """
-        def decorator(contact_func: Callable) -> Callable:
-            self.contact_processes.append(contact_func)
+        def decorator(contagion_func: Callable) -> Callable:
+            self.contagion_processes.append(contagion_func)
             self._rebuild()
-            return contact_func
+            return contagion_func
         return decorator
 
     def mobility(self):
@@ -127,6 +126,7 @@ class EpiModel(Model):
         Mobility functions should have signature: func(x, params) -> None
         where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values. The function modifies x in place.
+
         Returns
         -------
         decorator : callable
@@ -151,6 +151,7 @@ class EpiModel(Model):
         Add a transition from source to target state.
         Creates a transition function that moves individuals from source to target
         with probability specified by the parameter.
+
         Parameters
         ----------
         source : StateName
@@ -159,10 +160,12 @@ class EpiModel(Model):
             Target state name
         transition_prob : ParamName
             Name of the parameter controlling transition probability
+
         Raises
         ------
         ValueError
             If source or target not in states, or transition_prob not in parameters
+
         Examples
         --------
         >>> model.add_transition('latent', 'infectious', 'progression_prob')
@@ -181,13 +184,18 @@ class EpiModel(Model):
         self.transition_processes.append(transition_func)
         self._rebuild()
 
-    def add_contact(self, source: StateName, target: StateName, transmission_prob: ParamName,
+    def add_contagion(self, source: StateName, target: StateName, transmission_prob: ParamName,
                             contact_matrix: ParamName) -> None:
         """
-        Add a contact-based process where source state generate new target states through contacts.
+        Add a contagion-based process where source state generate new target states through contacts.
         Contacts between individuals of different categories are controlled by the contact matrix.
         The transmission probability controls whether a contact generates a new target state.
         Uses a Poisson distribution for the number of contacts.
+
+        Notes
+        -----
+        We are considering a branching process, depletion of susceptible is not accounted for.
+
         Parameters
         ----------
         source : StateName
@@ -203,9 +211,10 @@ class EpiModel(Model):
         ------
         ValueError
             If source or target not in states, or transition_prob or contact_matrix not in parameters
+
         Examples
         --------
-        >>> model.add_contact('infectious', 'latent', 'transmission_prob')
+        >>> model.add_contagion('infectious', 'latent', 'transmission_prob', 'contact_matrix')
         """
         if source not in self.states:
             raise ValueError(f"Source state '{source}' not in model states")
@@ -217,12 +226,12 @@ class EpiModel(Model):
             raise ValueError(f"Parameter '{contact_matrix}' not in model parameters")
 
 
-        def contact_func(x, x_next, params):
+        def contagion_func(x, x_next, params):
             p = params[transmission_prob]
             C = params[contact_matrix]
             x[source] *= jnp.exp(p * C @ (x_next["new_"+target] * x_next[target] - 1))
 
-        self.contact_processes.append(contact_func)
+        self.contagion_processes.append(contagion_func)
         self._rebuild()
 
 
@@ -238,10 +247,12 @@ class EpiModel(Model):
             Source state name
         mobility_matrix : ParamName
             Name of the parameter for the mobility matrix between categories of individuals
+
         Raises
         ------
         ValueError
             If source not in states, or mobility_matrix not in parameters
+
         Examples
         --------
         >>> model.add_mobility('latent', 'mobility_matrix')
@@ -263,6 +274,7 @@ class EpiModel(Model):
                       func: Optional[Callable] = None) -> None:
         """
         Add an observable to the model.
+
         Parameters
         ----------
         state : StateName
@@ -273,13 +285,15 @@ class EpiModel(Model):
             Category indices to observe. Default is all categories.
         func : callable, optional
             Function with signature func(y, params) -> scalar. Default is identity (returns y).
+
         Raises
         ------
         ValueError
             If state not in model states
+
         Examples
         --------
-        >>> model.add_observable('infectious', [10, 20, 30])
+        >>> model.add_observable('new_infectious', [10, 20, 30])
         """
         if state not in self.states:
             raise ValueError(f"State '{state}' not in model states")
@@ -303,6 +317,7 @@ class EpiModel(Model):
     def _get_observables_function(self) -> Callable:
         """
         Get a JIT-compiled function that computes observables.
+
         Returns
         -------
         observables_function : callable
@@ -362,14 +377,15 @@ class EpiModel(Model):
 
     def _get_step_function(self) -> Callable:
         """
-        Get a JIT-compiled step function that applies all transition, contact, and mobility processes.
+        Get a JIT-compiled step function that applies all transition, contagion, and mobility processes.
+
         Returns
         -------
         step : callable
             JIT-compiled function with signature step(x, params) -> x
         """
         transition_processes = self.transition_processes.copy()
-        contact_processes = self.contact_processes.copy()
+        contagion_processes = self.contagion_processes.copy()
         mobility_processes = self.mobility_processes.copy()
 
         new_states = self.new_states.copy()
@@ -379,8 +395,8 @@ class EpiModel(Model):
             x_next = x.copy() #since going backward in time, x represents states at next time
             for transition_func in transition_processes:
                 transition_func(x, params)
-            for contact_func in contact_processes:
-                contact_func(x, x_next, params)
+            for contagion_func in contagion_processes:
+                contagion_func(x, x_next, params)
             for mobility_func in mobility_processes:
                 mobility_func(x, params)
 
@@ -394,6 +410,7 @@ class EpiModel(Model):
     def _get_cgf(self) -> Callable:
         """
         Get a JIT-compiled CGF function that evolves the system over T time steps.
+
         Returns
         -------
         cgf : callable
@@ -463,7 +480,9 @@ class EpiModel(Model):
         where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values.
 
-        NOTE: Only one initial condition function can be set.
+        Notes
+        -----
+        Only one initial condition function can be set.
 
         Returns
         -------

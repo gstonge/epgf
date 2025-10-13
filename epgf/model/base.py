@@ -57,6 +57,7 @@ class Model:
         transform : str, optional, {'log'}
             Transformation to apply. If 'log', the parameter will be stored in log-space
             for inference (e.g., HMC), but automatically exponentiated when used in the model.
+
         Raises
         ------
         ValueError
@@ -64,6 +65,7 @@ class Model:
             If transform is not None or 'log'
             If name already exists in param_names
             If transform='log' and value contains non-positive values
+
         Examples
         --------
         >>> model.add_param('R0', 1.5, param_type='fixed')
@@ -299,6 +301,7 @@ class Model:
     def get_param_names(self) -> Set[ParamName]:
         """
         Get a copy of all parameter names.
+
         Returns
         -------
         param_names : Set[ParamName]
@@ -373,39 +376,3 @@ class Model:
                 lines.append(f"  {name}{tv_marker}")
 
         return "\n".join(lines)
-
-
-# Example usage
-if __name__ == "__main__":
-    # Create model and add parameters
-    model = Model()
-    model.add_param('R_baseline', 1.2, param_type='infer')
-    model.add_param('seasonality_amplitude', 0.3, param_type='fixed')
-    model.add_param('transmission_prob', 0.5, param_type='infer', transform='log')
-
-
-    # Define virtual parameters
-    @model.virtual_param(time_varying=True)
-    def reproduction_number(params):
-        # Example: time-varying reproduction number due to seasonality
-        nb_steps = 10
-        return params['R_baseline'] * (1 + jnp.linspace(0,1,nb_steps)*params['seasonality_amplitude'])
-
-
-    # Get compiled functions
-    virtual_params_resolver = model.virtual_params_resolver
-    time_slicer = model.time_slicer
-
-    # Use them
-    infer_params = {'R_baseline': 1., 'log_transmission_prob': jnp.log(0.4)}
-    virtual_params = virtual_params_resolver(infer_params)
-    all_params = model.get_fixed_params() | infer_params | virtual_params
-    params_at_t5 = time_slicer(all_params, 5)
-
-    print(model.summary())
-    print("\nInput for inferred parameters:")
-    print(infer_params)
-    print("\nResolved virtual parameters:")
-    print(virtual_params)
-    print("\nAll parameters at t=5:")
-    print(params_at_t5)
