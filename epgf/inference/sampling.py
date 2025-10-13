@@ -15,7 +15,7 @@ import jax.numpy as jnp
 import blackjax
 from fastprogress.fastprogress import progress_bar
 
-def hmc_sampling(logposterior, initial_position, warmup_steps=100, num_samples=100, seed=0, verbose=True):
+def hmc_sampling(logposterior, infer_params_init, warmup_steps=100, num_samples=100, seed=0, verbose=True):
     """Hamiltonian Monte Carlo sampling from the posterior distribution.
 
     Performs Bayesian inference using the No-U-Turn Sampler (NUTS) variant of
@@ -25,7 +25,7 @@ def hmc_sampling(logposterior, initial_position, warmup_steps=100, num_samples=1
     Args:
         logposterior (callable): Log-posterior density function to sample from.
             Should take a parameter vector and return a scalar log-probability.
-        initial_position (dict): Starting parameter values for the sampler.
+        infer_params_init (dict): Initial inferred parameter values for the sampler.
         warmup_steps (int): Number of warmup iterations
         num_samples (int): Number of posterior samples to collect
         seed (int): Seed for the RNG.
@@ -43,7 +43,7 @@ def hmc_sampling(logposterior, initial_position, warmup_steps=100, num_samples=1
 
     #warmup and identify good hmc parametrization
     warmup = blackjax.window_adaptation(blackjax.nuts, logposterior, progress_bar=verbose)
-    (state, hmc_parameters), _ = warmup.run(warmup_key, initial_position, num_steps=warmup_steps)
+    (state, hmc_parameters), _ = warmup.run(warmup_key, infer_params_init, num_steps=warmup_steps)
 
     # Build HMC kernel
     hmc = blackjax.nuts(logdensity_fn=logposterior,**hmc_parameters)
