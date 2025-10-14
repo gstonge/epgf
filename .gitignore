@@ -212,3 +212,6 @@ __marimo__/
 # pyenv stuff
 .python-version
 
+# VS Code
+.vscode/
+
