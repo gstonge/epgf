@@ -11,20 +11,20 @@ authors = [
     {name = "Mariah Boudreau", email = "mar.boudreau@northeastern.edu"},
 ]
 dependencies = [
-    "jax>=0.6.0",
-    "jaxlib>=0.6.0",
+    "jax>=0.6.2",
+    "jaxlib>=0.6.2",
     "optax>=0.2.0",
-    "fastprogress>=1.0.0",
-    "blackjax>=1.2.0",
+    "fastprogress>=1.0.3",
+    "blackjax>=1.2.5",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0"
+    "pytest>=8.4.2"
 ]
 demo = [
     "jupyterlab",
     "ipywidgets",
-    "matplotlib>=3.10.0",
+    "matplotlib>=3.10.7",
     "epydemix>=1.0.1",
 ]
