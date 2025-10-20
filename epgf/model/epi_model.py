@@ -85,7 +85,7 @@ class EpiModel(Model):
         >>> @model.transition()
         >>> def recovery(x, params):
         >>>     p = params['recovery_prob']
-        >>>     x['infectious'] = x['infectious'] * (1 - p) + x['recovered'] * p
+        >>>     x['infectious'] = x['infectious'] * (1 - p) + x['new_recovered'] * x['recovered'] * p
         """
         def decorator(transition_func: Callable) -> Callable:
             self.transition_processes.append(transition_func)
@@ -112,7 +112,7 @@ class EpiModel(Model):
         >>> def infection(x, x_next, params):
         >>>     p = params['transmission_prob']
         >>>     C = params['contact_matrix']
-        >>>     x['infectious'] *= jnp.exp(p * C @ (x_next['latent'] - 1))
+        >>>     x['infectious'] *= jnp.exp(p * C @ (x_next['new_latent'] * x_next['latent'] - 1))
         """
         def decorator(contagion_func: Callable) -> Callable:
             self.contagion_processes.append(contagion_func)
