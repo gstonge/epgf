@@ -467,10 +467,16 @@ class EpiModel(Model):
 
         # Define mean, cov and derivative with respect to infer params
         y = jnp.zeros(len(self.observables))
-        self.mean = lambda infer_params: jax.jacrev(self.cgf)(y,infer_params)
-        self.cov =  lambda infer_params: jax.jacfwd(jax.jacrev(self.cgf))(y,infer_params)
-        self.dmean = lambda infer_params: jax.jacfwd(jax.jacrev(self.cgf), argnums=1)(y,infer_params)
-        self.dcov = lambda infer_params: jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1)(y,infer_params)
+        mean_fn = jax.jit(jax.jacrev(self.cgf))
+        cov_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf)))
+        dmean_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf), argnums=1))
+        dcov_fn = jax.jit(jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1))
+
+        self.mean = lambda infer_params: mean_fn(y, infer_params)
+        self.cov = lambda infer_params: cov_fn(y, infer_params)
+        self.dmean = lambda infer_params: dmean_fn(y, infer_params)
+        self.dcov = lambda infer_params: dcov_fn(y, infer_params)
+
 
 
     def initial_condition(self):
