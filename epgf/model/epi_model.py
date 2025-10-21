@@ -85,7 +85,7 @@ class EpiModel(Model):
         >>> @model.transition()
         >>> def recovery(x, params):
         >>>     p = params['recovery_prob']
-        >>>     x['infectious'] = x['infectious'] * (1 - p) + x['recovered'] * p
+        >>>     x['infectious'] = x['infectious'] * (1 - p) + x['new_recovered'] * x['recovered'] * p
         """
         def decorator(transition_func: Callable) -> Callable:
             self.transition_processes.append(transition_func)
@@ -112,7 +112,7 @@ class EpiModel(Model):
         >>> def infection(x, x_next, params):
         >>>     p = params['transmission_prob']
         >>>     C = params['contact_matrix']
-        >>>     x['infectious'] *= jnp.exp(p * C @ (x_next['latent'] - 1))
+        >>>     x['infectious'] *= jnp.exp(p * C @ (x_next['new_latent'] * x_next['latent'] - 1))
         """
         def decorator(contagion_func: Callable) -> Callable:
             self.contagion_processes.append(contagion_func)
@@ -467,10 +467,16 @@ class EpiModel(Model):
 
         # Define mean, cov and derivative with respect to infer params
         y = jnp.zeros(len(self.observables))
-        self.mean = lambda infer_params: jax.jacfwd(self.cgf)(y,infer_params)
-        self.cov =  lambda infer_params: jax.jacfwd(jax.jacfwd(self.cgf))(y,infer_params)
-        self.dmean = lambda infer_params: jax.jacfwd(jax.jacfwd(self.cgf), argnums=1)(y,infer_params)
-        self.dcov = lambda infer_params: jax.jacfwd(jax.jacfwd(jax.jacfwd(self.cgf)), argnums=1)(y,infer_params)
+        mean_fn = jax.jit(jax.jacrev(self.cgf))
+        cov_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf)))
+        dmean_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf), argnums=1))
+        dcov_fn = jax.jit(jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1))
+
+        self.mean = lambda infer_params: mean_fn(y, infer_params)
+        self.cov = lambda infer_params: cov_fn(y, infer_params)
+        self.dmean = lambda infer_params: dmean_fn(y, infer_params)
+        self.dcov = lambda infer_params: dcov_fn(y, infer_params)
+
 
 
     def initial_condition(self):
