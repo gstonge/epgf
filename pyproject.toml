@@ -28,3 +28,6 @@ demo = [
     "matplotlib>=3.10.7",
     "epydemix>=1.0.1",
 ]
+
+[tool.setuptools]
+packages = ["epgf"]
