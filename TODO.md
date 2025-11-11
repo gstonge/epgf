@@ -30,3 +30,6 @@
     - output for array parameters should be improved
     - observables should be included in the model summary
     - Model summary should be outputed when just returning the object (overload __repr__)
+
+- [ ] LogLikelihood API: to align with other packages, the data should be passed at creation
+    - The LogPosterior API should be adapted accordingly
