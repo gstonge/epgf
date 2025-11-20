@@ -16,6 +16,13 @@
 - [ ] Allow users to create a bunch of fixed parameters all at once
     - when creating model
     - helper method
+- [ ] Other inference methods
+    - Standard random walk MCMC (with adaptive steps?)
+    - VI?
+- [ ] Conditional distribution parameters for surrogate models
+    - For multivariate normal
+    - For multivariate lognormal, transform data to logspace & apply MVN conditioning to get new
+      parametrization
 
 ## Future improvements
 
@@ -23,3 +30,6 @@
     - output for array parameters should be improved
     - observables should be included in the model summary
     - Model summary should be outputed when just returning the object (overload __repr__)
+
+- [ ] LogLikelihood API: to align with other packages, the data should be passed at creation
+    - The LogPosterior API should be adapted accordingly
