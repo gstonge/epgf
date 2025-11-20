@@ -8,6 +8,7 @@ with their analytical gradients for Bayesian inference.
 import jax
 import jax.numpy as jnp
 import jax.random as random
+from jax.scipy.stats import norm
 
 
 def extract_lognormal_params(mean, cov, translation=-0.5):
@@ -64,6 +65,9 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
         'dim': dim
     }
 
+#=============================
+# Likelihood evaluation
+#=============================
 
 def _normal_loglikelihood_gradients(mean, cov, data):
     """
@@ -302,3 +306,59 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 
     return gradient
+
+
+#===========================
+# Compute quantiles
+#===========================
+
+def lognormal_quantiles(q, log_space_mean, log_space_std, translation=-0.5):
+    """
+    Compute quantiles for a translated lognormal distribution.
+
+    Parameters
+    ----------
+    q : array_like
+        Quantile values in [0, 1]
+    log_space_mean : float or array
+        Mean parameter μ in log-space
+    log_space_std : float or array
+        Standard deviation parameter σ in log-space
+    translation : float, optional
+        Translation parameter defining support [translation, ∞). Default: -0.5
+
+    Returns
+    -------
+    quantiles : array
+        Quantile values. Shape (n,) if parameters are scalars,
+        shape (n, m) if parameters are vectors of length m.
+    """
+    z = norm.ppf(jnp.asarray(q))
+    if jnp.ndim(z) > 0 and jnp.ndim(log_space_mean) > 0:
+        z = z[:, None]
+    return translation + jnp.exp(log_space_mean + log_space_std * z)
+
+def normal_quantiles(q, mean, std):
+    """
+    Compute quantiles for a normal distribution.
+
+    Parameters
+    ----------
+    q : array_like
+        Quantile values in [0, 1]
+    mean : float or array
+        Mean parameter μ
+    std : float or array
+        Standard deviation parameter σ
+
+    Returns
+    -------
+    quantiles : array
+        Quantile values. Shape (n,) if parameters are scalars,
+        shape (n, m) if parameters are vectors of length m.
+    """
+    z = norm.ppf(jnp.asarray(q))
+    if jnp.ndim(z) > 0 and jnp.ndim(mean) > 0:
+        z = z[:, None]
+    return mean + std * z
+
