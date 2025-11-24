@@ -309,7 +309,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
 
 
 #===========================
-# Compute quantiles
+# Quantiles
 #===========================
 
 def lognormal_quantiles(q, log_space_mean, log_space_std, translation=-0.5):
@@ -362,3 +362,93 @@ def normal_quantiles(q, mean, std):
         z = z[:, None]
     return mean + std * z
 
+#===========================
+# Conditional cumulants
+#===========================
+
+def conditional_cumulants_normal(mean, cov, data):
+    """Compute conditional distribution parameters for multivariate normal.
+
+    Given a multivariate normal distribution over n variables, computes the
+    conditional distribution of the last (n - k) unobserved variables given
+    observed values for the first k variables.
+
+    The conditioning uses standard Gaussian formulas:
+        μ₂|₁ = μ₂ + Σ₂₁ Σ₁₁⁻¹ (x₁ - μ₁)
+        Σ₂|₁ = Σ₂₂ - Σ₂₁ Σ₁₁⁻¹ Σ₁₂
+
+    where subscript 1 denotes the first k (observed) variables and
+    subscript 2 denotes the last (n-k) unobserved variables.
+
+    Args:
+        mean (array-like): Mean vector of the full distribution, shape (n,)
+        cov (array-like): Covariance matrix of the full distribution, shape (n, n)
+        data (array-like): Observed values for the first k variables, shape (k,) where k < n
+
+    Returns:
+        tuple: A tuple containing:
+            - cond_mean (jnp.ndarray): Conditional mean, shape (n-k,)
+            - cond_cov (jnp.ndarray): Conditional covariance, shape (n-k, n-k)
+
+    Raises:
+        ValueError: If data length is invalid (empty, or >= length of mean)
+    """
+    n = len(mean)
+    k = len(data)
+    M = n - k
+
+    if k <= 0:
+        raise ValueError(f"data must contain at least 1 observation, got {k}")
+    if k >= n:
+        raise ValueError(f"data length ({k}) must be less than mean length ({n})")
+    if cov.shape != (n, n):
+        raise ValueError(f"cov shape {cov.shape} inconsistent with mean length {n}")
+
+    cond_mean = mean[-M:] + cov[-M:,:-M] @ jnp.linalg.inv(cov[:-M,:-M]) @ (data - mean[:-M])
+    cond_cov = cov[-M:,-M:] - cov[-M:,:-M] @ jnp.linalg.inv(cov[:-M,:-M]) @ cov[:-M,-M:]
+    return cond_mean, cond_cov
+
+
+def conditional_cumulants_lognormal(mean, cov, data, translation=-0.5):
+    """Compute conditional distribution parameters for multivariate lognormal.
+
+    Given a multivariate lognormal distribution over n variables, computes the
+    conditional distribution of the last (n - k) unobserved variables given
+    observed values for the first k variables.
+
+    The method transforms to log-space, applies Gaussian conditioning formulas,
+    and transforms the conditional parameters back to the original scale.
+
+    Args:
+        mean (array-like): Mean vector of the full distribution, shape (n,)
+        cov (array-like): Covariance matrix of the full distribution, shape (n, n)
+        data (array-like): Observed values for the first k variables, shape (k,) where k < n
+        translation (float, optional): Translation parameter defining support [translation, ∞). Default: -0.5
+
+    Returns:
+        tuple: A tuple containing:
+            - cond_mean (jnp.ndarray): Conditional mean, shape (n-k,)
+            - cond_cov (jnp.ndarray): Conditional covariance, shape (n-k, n-k)
+
+    Raises:
+        ValueError: If data length is invalid (delegated to conditional_cumulants_normal)
+    """
+    params = extract_lognormal_params(mean, cov, translation)
+    log_space_mean = params['log_space_mean']
+    log_space_cov = params['log_space_cov']
+
+    transformed_data = jnp.log(data - translation)
+
+    cond_log_space_mean, cond_log_space_cov = conditional_cumulants_normal(
+        log_space_mean, log_space_cov, transformed_data
+    )
+
+    cond_shifted_mean = jnp.exp(cond_log_space_mean + jnp.diag(cond_log_space_cov) / 2)
+    cond_mean = cond_shifted_mean + translation
+
+    mean_sum = cond_log_space_mean[:, None] + cond_log_space_mean[None, :]
+    var_sum = jnp.diag(cond_log_space_cov)[:, None] + jnp.diag(cond_log_space_cov)[None, :]
+    scaling_factor = jnp.exp(mean_sum + var_sum / 2)
+    cond_cov = scaling_factor * jnp.expm1(cond_log_space_cov)
+
+    return cond_mean, cond_cov
