@@ -14,8 +14,7 @@ import jax.numpy as jnp
 from epgf.model import EpiModel, Predict
 from epgf.model.surrogate import (
     normal_quantiles, lognormal_quantiles,
-    normal_conditional_cumulants, lognormal_conditional_cumulants,
-    extract_lognormal_params
+    normal_conditional_cumulants, lognormal_conditional_cumulants
 )
 
 
@@ -60,8 +59,7 @@ class TestNormalSurrogate:
         # Get quantiles directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
-        std = jnp.sqrt(jnp.diag(cov))
-        direct_quantiles = normal_quantiles(q_vals, mean, std)
+        direct_quantiles = normal_quantiles(q_vals, mean, cov)
         
         assert jnp.allclose(pred_quantiles, direct_quantiles)
     
@@ -79,8 +77,7 @@ class TestNormalSurrogate:
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
         cond_mean, cond_cov = normal_conditional_cumulants(mean, cov, data)
-        std = jnp.sqrt(jnp.diag(cond_cov))
-        direct_quantiles = normal_quantiles(q_vals, cond_mean, std)
+        direct_quantiles = normal_quantiles(q_vals, cond_mean, cond_cov)
         
         assert jnp.allclose(pred_quantiles, direct_quantiles)
     
@@ -117,11 +114,10 @@ class TestLognormalSurrogate:
         # Get quantiles directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
-        params = extract_lognormal_params(mean, cov, translation=-0.5)
         direct_quantiles = lognormal_quantiles(
             [0.05, 0.25, 0.5, 0.75, 0.95],
-            params['log_space_mean'],
-            params['log_space_std'],
+            mean,
+            cov,
             translation=-0.5
         )
         
@@ -142,11 +138,10 @@ class TestLognormalSurrogate:
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
         cond_mean, cond_cov = lognormal_conditional_cumulants(mean, cov, data, translation=-0.5)
-        params = extract_lognormal_params(cond_mean, cond_cov, translation=-0.5)
         direct_quantiles = lognormal_quantiles(
             q_vals,
-            params['log_space_mean'],
-            params['log_space_std'],
+            cond_mean,
+            cond_cov,
             translation=-0.5
         )
         

@@ -8,7 +8,7 @@ conditional predictions using surrogate distributions.
 import jax.numpy as jnp
 from .surrogate import (normal_quantiles, lognormal_quantiles,
                         normal_conditional_cumulants, lognormal_conditional_cumulants,
-                        extract_lognormal_params)
+                        normal_sample, lognormal_sample)
 
 
 class Predict:
@@ -48,9 +48,11 @@ class Predict:
         if surrogate == 'normal':
             self.quantile_fn = normal_quantiles
             self.cond_cumulants_fn = normal_conditional_cumulants
+            self.sample_fn = normal_sample
         elif surrogate == 'lognormal':
             self.quantile_fn = lognormal_quantiles
             self.cond_cumulants_fn = lognormal_conditional_cumulants
+            self.sample_fn = lognormal_sample
         else:
             raise ValueError(f"Unknown surrogate: {surrogate}")
 
@@ -117,15 +119,35 @@ class Predict:
         >>> cond_quantiles = predict.quantiles(data=obs[:5])
         """
         mean, cov = self.conditional_cumulants(infer_params, data)
+        return self.quantile_fn(q, mean, cov, **self.surrogate_kwargs)
 
-        if self.surrogate == 'normal':
-            std = jnp.sqrt(jnp.diag(cov))
-            return self.quantile_fn(q, mean, std)
-        else:  # lognormal
-            params = extract_lognormal_params(mean, cov, **self.surrogate_kwargs)
-            return self.quantile_fn(
-                q,
-                params['log_space_mean'],
-                params['log_space_std'],
-                **self.surrogate_kwargs
-            )
+    def sample(self, seed, num_samples, infer_params=None, data=None):
+        """
+        Generate samples from the predictive distribution.
+
+        Parameters
+        ----------
+        seed : int
+            Seed for random number generator
+        num_samples : int
+            Number of samples to generate
+        infer_params : dict, optional
+            Inferred parameter values. If None, uses model defaults
+        data : array, optional
+            First k observed values. If None, samples from unconditional distribution
+
+        Returns
+        -------
+        samples : array
+            Shape (num_samples, n) for unconditional case
+            Shape (num_samples, n-k) for conditional case with k observations
+
+        Examples
+        --------
+        >>> # Unconditional samples
+        >>> samples = predict.sample(seed=42, num_samples=1000)
+        >>> # Conditional samples given first 5 observations
+        >>> cond_samples = predict.sample(seed=42, num_samples=1000, data=obs[:5])
+        """
+        mean, cov = self.conditional_cumulants(infer_params, data)
+        return self.sample_fn(mean, cov, seed, num_samples, **self.surrogate_kwargs)
