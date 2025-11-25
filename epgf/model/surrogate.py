@@ -366,7 +366,7 @@ def normal_quantiles(q, mean, std):
 # Conditional cumulants
 #===========================
 
-def conditional_cumulants_normal(mean, cov, data):
+def normal_conditional_cumulants(mean, cov, data):
     """Compute conditional distribution parameters for multivariate normal.
 
     Given a multivariate normal distribution over n variables, computes the
@@ -409,7 +409,7 @@ def conditional_cumulants_normal(mean, cov, data):
     return cond_mean, cond_cov
 
 
-def conditional_cumulants_lognormal(mean, cov, data, translation=-0.5):
+def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
     """Compute conditional distribution parameters for multivariate lognormal.
 
     Given a multivariate lognormal distribution over n variables, computes the
@@ -439,7 +439,7 @@ def conditional_cumulants_lognormal(mean, cov, data, translation=-0.5):
 
     transformed_data = jnp.log(data - translation)
 
-    cond_log_space_mean, cond_log_space_cov = conditional_cumulants_normal(
+    cond_log_space_mean, cond_log_space_cov = normal_conditional_cumulants(
         log_space_mean, log_space_cov, transformed_data
     )
 

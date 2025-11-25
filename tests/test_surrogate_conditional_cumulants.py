@@ -5,8 +5,8 @@ Tests for conditional cumulants in surrogate module.
 import jax.numpy as jnp
 import pytest
 from epgf.model.surrogate import (
-    conditional_cumulants_normal,
-    conditional_cumulants_lognormal,
+    normal_conditional_cumulants,
+    lognormal_conditional_cumulants,
     extract_lognormal_params
 )
 
@@ -26,7 +26,7 @@ def test_normal_basic_correctness():
     expected_mean = jnp.array([2.5])
     expected_cov = jnp.array([[3.0]])
     
-    cond_mean, cond_cov = conditional_cumulants_normal(mean, cov, data)
+    cond_mean, cond_cov = normal_conditional_cumulants(mean, cov, data)
     
     assert jnp.allclose(cond_mean, expected_mean, atol=1e-6)
     assert jnp.allclose(cond_cov, expected_cov, atol=1e-6)
@@ -43,7 +43,7 @@ def test_normal_conditioning_reduces_variance():
     # Condition on first variable
     data = jnp.array([0.5])
     
-    cond_mean, cond_cov = conditional_cumulants_normal(mean, cov, data)
+    cond_mean, cond_cov = normal_conditional_cumulants(mean, cov, data)
     
     # Conditional variance should be ≤ marginal variance
     marginal_var = jnp.diag(cov)[1:]
@@ -59,16 +59,16 @@ def test_normal_error_cases():
     
     # Empty data
     with pytest.raises(ValueError, match="at least 1 observation"):
-        conditional_cumulants_normal(mean, cov, jnp.array([]))
+        normal_conditional_cumulants(mean, cov, jnp.array([]))
     
     # Too much data
     with pytest.raises(ValueError, match="must be less than mean length"):
-        conditional_cumulants_normal(mean, cov, jnp.array([1.0, 2.0, 3.0]))
+        normal_conditional_cumulants(mean, cov, jnp.array([1.0, 2.0, 3.0]))
     
     # Inconsistent covariance shape
     bad_cov = jnp.eye(2)
     with pytest.raises(ValueError, match="inconsistent with mean length"):
-        conditional_cumulants_normal(mean, bad_cov, jnp.array([1.0]))
+        normal_conditional_cumulants(mean, bad_cov, jnp.array([1.0]))
 
 
 def test_lognormal_basic_correctness():
@@ -82,7 +82,7 @@ def test_lognormal_basic_correctness():
     # Condition on first variable
     data = jnp.array([2.5])
     
-    cond_mean, cond_cov = conditional_cumulants_lognormal(mean, cov, data)
+    cond_mean, cond_cov = lognormal_conditional_cumulants(mean, cov, data)
     
     # Conditional mean should be positive (above translation)
     assert jnp.all(cond_mean > -0.5)
@@ -103,7 +103,7 @@ def test_lognormal_matches_normal_in_logspace():
     data = jnp.array([1.2])
     
     # Method 1: Use lognormal function
-    cond_mean_ln, cond_cov_ln = conditional_cumulants_lognormal(mean, cov, data, translation)
+    cond_mean_ln, cond_cov_ln = lognormal_conditional_cumulants(mean, cov, data, translation)
     
     # Method 2: Manual transformation
     params = extract_lognormal_params(mean, cov, translation)
@@ -111,7 +111,7 @@ def test_lognormal_matches_normal_in_logspace():
     log_space_cov = params['log_space_cov']
     
     transformed_data = jnp.log(data - translation)
-    cond_log_mean, cond_log_cov = conditional_cumulants_normal(
+    cond_log_mean, cond_log_cov = normal_conditional_cumulants(
         log_space_mean, log_space_cov, transformed_data
     )
     
@@ -137,11 +137,11 @@ def test_lognormal_different_translations():
     data = jnp.array([1.5])
     
     # Test with translation = 0
-    cond_mean_0, cond_cov_0 = conditional_cumulants_lognormal(mean, cov, data, translation=0.0)
+    cond_mean_0, cond_cov_0 = lognormal_conditional_cumulants(mean, cov, data, translation=0.0)
     assert jnp.all(cond_mean_0 > 0.0)
     
     # Test with translation = -1
-    cond_mean_neg1, cond_cov_neg1 = conditional_cumulants_lognormal(mean, cov, data, translation=-1.0)
+    cond_mean_neg1, cond_cov_neg1 = lognormal_conditional_cumulants(mean, cov, data, translation=-1.0)
     assert jnp.all(cond_mean_neg1 > -1.0)
     
     # Results should differ
@@ -157,7 +157,7 @@ def test_normal_multiple_conditioning():
     # Condition on first 3 variables
     data = jnp.array([1.5, 2.5, 3.5])
     
-    cond_mean, cond_cov = conditional_cumulants_normal(mean, cov, data)
+    cond_mean, cond_cov = normal_conditional_cumulants(mean, cov, data)
     
     # Should return 2D results
     assert cond_mean.shape == (2,)
@@ -175,8 +175,8 @@ def test_lognormal_error_delegation():
     
     # Empty data should raise error from normal method
     with pytest.raises(ValueError, match="at least 1 observation"):
-        conditional_cumulants_lognormal(mean, cov, jnp.array([]), translation=-0.5)
+        lognormal_conditional_cumulants(mean, cov, jnp.array([]), translation=-0.5)
     
     # Too much data
     with pytest.raises(ValueError, match="must be less than mean length"):
-        conditional_cumulants_lognormal(mean, cov, jnp.array([1.0, 2.0]), translation=-0.5)
+        lognormal_conditional_cumulants(mean, cov, jnp.array([1.0, 2.0]), translation=-0.5)

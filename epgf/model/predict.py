@@ -1,0 +1,131 @@
+"""
+Prediction utilities for epidemiological models.
+
+This module provides the Predict class for computing quantiles and
+conditional predictions using surrogate distributions.
+"""
+
+import jax.numpy as jnp
+from .surrogate import (normal_quantiles, lognormal_quantiles,
+                        normal_conditional_cumulants, lognormal_conditional_cumulants,
+                        extract_lognormal_params)
+
+
+class Predict:
+    """
+    Prediction class for computing quantiles and conditional distributions.
+
+    Provides methods to compute quantiles and conditional cumulants
+    using either normal or lognormal surrogate distributions.
+
+    Parameters
+    ----------
+    model : EpiModel
+        The epidemiological model instance
+    surrogate : str, default='normal'
+        Surrogate distribution ('normal' or 'lognormal')
+    surrogate_kwargs : dict, optional
+        Additional kwargs for surrogate functions (e.g., {'translation': -0.5})
+
+    Examples
+    --------
+    >>> predict = Predict(model, surrogate='lognormal')
+    >>> quantiles = predict.quantiles(q=[0.05, 0.5, 0.95], infer_params=params)
+    >>> cond_mean, cond_cov = predict.conditional_cumulants(infer_params=params, data=obs)
+    """
+
+    def __init__(self, model, surrogate='normal', surrogate_kwargs=None):
+        # Capture model methods at creation time
+        self.mean_fn = model.mean
+        self.cov_fn = model.cov
+        self.infer_params_defaults = model.get_infer_params_defaults()
+
+        # Store surrogate settings
+        self.surrogate = surrogate
+        self.surrogate_kwargs = surrogate_kwargs if surrogate_kwargs is not None else {}
+
+        # Select appropriate functions based on surrogate type
+        if surrogate == 'normal':
+            self.quantile_fn = normal_quantiles
+            self.cond_cumulants_fn = normal_conditional_cumulants
+        elif surrogate == 'lognormal':
+            self.quantile_fn = lognormal_quantiles
+            self.cond_cumulants_fn = lognormal_conditional_cumulants
+        else:
+            raise ValueError(f"Unknown surrogate: {surrogate}")
+
+    def conditional_cumulants(self, infer_params=None, data=None):
+        """
+        Compute conditional or unconditional mean and covariance.
+
+        Parameters
+        ----------
+        infer_params : dict, optional
+            Inferred parameter values. If None, uses model defaults
+        data : array, optional
+            First k observed values. If None, returns unconditional distribution
+
+        Returns
+        -------
+        mean : array
+            Conditional mean if data provided, otherwise unconditional mean
+        cov : array
+            Conditional covariance if data provided, otherwise unconditional covariance
+
+        Examples
+        --------
+        >>> # Unconditional
+        >>> mean, cov = predict.conditional_cumulants()
+        >>> # Conditional on first 3 observations
+        >>> cond_mean, cond_cov = predict.conditional_cumulants(data=obs[:3])
+        """
+        if infer_params is None:
+            infer_params = self.infer_params_defaults
+
+        mean = self.mean_fn(infer_params)
+        cov = self.cov_fn(infer_params)
+
+        if data is None:
+            return mean, cov
+        else:
+            return self.cond_cumulants_fn(mean, cov, data, **self.surrogate_kwargs)
+
+    def quantiles(self, q=[0.05, 0.25, 0.5, 0.75, 0.95], infer_params=None, data=None):
+        """
+        Compute predictive quantiles.
+
+        Parameters
+        ----------
+        q : list, default=[0.05, 0.25, 0.5, 0.75, 0.95]
+            Quantile values in [0, 1]
+        infer_params : dict, optional
+            Inferred parameter values. If None, uses model defaults
+        data : array, optional
+            First k observed values. If None, computes unconditional quantiles
+
+        Returns
+        -------
+        quantiles : array
+            Shape (len(q), n) for unconditional case
+            Shape (len(q), n-k) for conditional case with k observations
+
+        Examples
+        --------
+        >>> # Unconditional 95% credible interval
+        >>> quantiles = predict.quantiles(q=[0.025, 0.975])
+        >>> # Conditional quantiles given first 5 observations
+        >>> cond_quantiles = predict.quantiles(data=obs[:5])
+        """
+        mean, cov = self.conditional_cumulants(infer_params, data)
+
+        if self.surrogate == 'normal':
+            std = jnp.sqrt(jnp.diag(cov))
+            return self.quantile_fn(q, mean, std)
+        else:  # lognormal
+            params = extract_lognormal_params(mean, cov, **self.surrogate_kwargs)
+            return self.quantile_fn(
+                q,
+                params['log_space_mean'],
+                params['log_space_std'],
+                **self.surrogate_kwargs
+            )
