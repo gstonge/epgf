@@ -5,8 +5,8 @@ from .predict import Predict
 from .surrogate import (
     normal_sample,
     lognormal_sample,
-    normal_quantiles,
-    lognormal_quantiles,
+    normal_quantile,
+    lognormal_quantile,
     normal_conditional_cumulants,
     lognormal_conditional_cumulants,
     # Deprecated aliases

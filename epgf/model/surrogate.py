@@ -358,7 +358,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
 # Quantiles
 #===========================
 
-def normal_quantiles(q, mean, cov):
+def normal_quantile(q, mean, cov):
     """
     Compute quantiles for normal distribution marginals.
 
@@ -396,7 +396,7 @@ def normal_quantiles(q, mean, cov):
     return mean + std * z
 
 
-def lognormal_quantiles(q, mean, cov, translation=-0.5):
+def lognormal_quantile(q, mean, cov, translation=-0.5):
     """
     Compute quantiles for translated lognormal distribution marginals.
 
@@ -440,7 +440,8 @@ def lognormal_quantiles(q, mean, cov, translation=-0.5):
 #===========================
 
 def normal_conditional_cumulants(mean, cov, data):
-    """Compute conditional distribution parameters for multivariate normal.
+    """
+    Compute conditional distribution parameters for multivariate normal.
 
     Given a multivariate normal distribution over n variables, computes the
     conditional distribution of the last (n - k) unobserved variables given
@@ -453,18 +454,26 @@ def normal_conditional_cumulants(mean, cov, data):
     where subscript 1 denotes the first k (observed) variables and
     subscript 2 denotes the last (n-k) unobserved variables.
 
-    Args:
-        mean (array-like): Mean vector of the full distribution, shape (n,)
-        cov (array-like): Covariance matrix of the full distribution, shape (n, n)
-        data (array-like): Observed values for the first k variables, shape (k,) where k < n
+    Parameters
+    ----------
+    mean : array
+        Mean vector of the full distribution, shape (n,)
+    cov : array
+        Covariance matrix of the full distribution, shape (n, n)
+    data : array
+        Observed values for the first k variables, shape (k,) where k < n
 
-    Returns:
-        tuple: A tuple containing:
-            - cond_mean (jnp.ndarray): Conditional mean, shape (n-k,)
-            - cond_cov (jnp.ndarray): Conditional covariance, shape (n-k, n-k)
+    Returns
+    -------
+    cond_mean : array
+        Conditional mean, shape (n-k,)
+    cond_cov : array
+        Conditional covariance, shape (n-k, n-k)
 
-    Raises:
-        ValueError: If data length is invalid (empty, or >= length of mean)
+    Raises
+    ------
+    ValueError
+        If data length is invalid (empty, or >= length of mean)
     """
     n = len(mean)
     k = len(data)
@@ -483,7 +492,8 @@ def normal_conditional_cumulants(mean, cov, data):
 
 
 def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
-    """Compute conditional distribution parameters for multivariate lognormal.
+    """
+    Compute conditional distribution parameters for multivariate lognormal.
 
     Given a multivariate lognormal distribution over n variables, computes the
     conditional distribution of the last (n - k) unobserved variables given
@@ -492,19 +502,28 @@ def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
     The method transforms to log-space, applies Gaussian conditioning formulas,
     and transforms the conditional parameters back to the original scale.
 
-    Args:
-        mean (array-like): Mean vector of the full distribution, shape (n,)
-        cov (array-like): Covariance matrix of the full distribution, shape (n, n)
-        data (array-like): Observed values for the first k variables, shape (k,) where k < n
-        translation (float, optional): Translation parameter defining support [translation, ∞). Default: -0.5
+    Parameters
+    ----------
+    mean : array
+        Mean vector of the full distribution, shape (n,)
+    cov : array
+        Covariance matrix of the full distribution, shape (n, n)
+    data : array
+        Observed values for the first k variables, shape (k,) where k < n
+    translation : float, optional
+        Translation parameter defining support [translation, ∞). Default: -0.5
 
-    Returns:
-        tuple: A tuple containing:
-            - cond_mean (jnp.ndarray): Conditional mean, shape (n-k,)
-            - cond_cov (jnp.ndarray): Conditional covariance, shape (n-k, n-k)
+    Returns
+    -------
+    cond_mean : array
+        Conditional mean, shape (n-k,)
+    cond_cov : array
+        Conditional covariance, shape (n-k, n-k)
 
-    Raises:
-        ValueError: If data length is invalid (delegated to conditional_cumulants_normal)
+    Raises
+    ------
+    ValueError
+        If data length is invalid (delegated to normal_conditional_cumulants)
     """
     params = extract_lognormal_params(mean, cov, translation)
     log_space_mean = params['log_space_mean']

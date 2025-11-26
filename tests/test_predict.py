@@ -2,7 +2,7 @@
 Tests for prediction module.
 
 Tests verify:
-1. Quantiles match direct surrogate function calls
+1. Quantile matches direct surrogate function calls
 2. Conditional cumulants match direct surrogate function calls
 3. vmap compatibility over multiple infer_params
 4. Error cases (invalid surrogate, invalid data)
@@ -13,7 +13,7 @@ import jax
 import jax.numpy as jnp
 from epgf.model import EpiModel, Predict
 from epgf.model.surrogate import (
-    normal_quantiles, lognormal_quantiles,
+    normal_quantile, lognormal_quantile,
     normal_conditional_cumulants, lognormal_conditional_cumulants
 )
 
@@ -47,39 +47,39 @@ def simple_model():
 class TestNormalSurrogate:
     """Tests for normal surrogate."""
     
-    def test_unconditional_quantiles(self, simple_model):
-        """Test unconditional quantiles match direct function call."""
+    def test_unconditional_quantile(self, simple_model):
+        """Test unconditional quantile match direct function call."""
         predict = Predict(simple_model, surrogate='normal')
         infer_params = simple_model.get_infer_params_defaults()
         
-        # Get quantiles from predictor
+        # Get quantile from predictor
         q_vals = [0.05, 0.5, 0.95]
-        pred_quantiles = predict.quantiles(q=q_vals, infer_params=infer_params)
+        pred_quantile = predict.quantile(q=q_vals, infer_params=infer_params)
         
-        # Get quantiles directly
+        # Get quantile directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
-        direct_quantiles = normal_quantiles(q_vals, mean, cov)
+        direct_quantile = normal_quantile(q_vals, mean, cov)
         
-        assert jnp.allclose(pred_quantiles, direct_quantiles)
+        assert jnp.allclose(pred_quantile, direct_quantile)
     
-    def test_conditional_quantiles(self, simple_model):
-        """Test conditional quantiles match direct function call."""
+    def test_conditional_quantile(self, simple_model):
+        """Test conditional quantile match direct function call."""
         predict = Predict(simple_model, surrogate='normal')
         infer_params = simple_model.get_infer_params_defaults()
         data = jnp.array([1.5])  # First observation
         
-        # Get conditional quantiles from predictor
+        # Get conditional quantile from predictor
         q_vals = [0.25, 0.75]
-        pred_quantiles = predict.quantiles(q=q_vals, infer_params=infer_params, data=data)
+        pred_quantile = predict.quantile(q=q_vals, infer_params=infer_params, data=data)
         
-        # Get conditional quantiles directly
+        # Get conditional quantile directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
         cond_mean, cond_cov = normal_conditional_cumulants(mean, cov, data)
-        direct_quantiles = normal_quantiles(q_vals, cond_mean, cond_cov)
+        direct_quantile = normal_quantile(q_vals, cond_mean, cond_cov)
         
-        assert jnp.allclose(pred_quantiles, direct_quantiles)
+        assert jnp.allclose(pred_quantile, direct_quantile)
     
     def test_conditional_cumulants(self, simple_model):
         """Test conditional_cumulants matches direct function call."""
@@ -102,50 +102,50 @@ class TestNormalSurrogate:
 class TestLognormalSurrogate:
     """Tests for lognormal surrogate."""
     
-    def test_unconditional_quantiles(self, simple_model):
-        """Test unconditional quantiles with lognormal."""
+    def test_unconditional_quantile(self, simple_model):
+        """Test unconditional quantile with lognormal."""
         predict = Predict(simple_model, surrogate='lognormal', 
                             surrogate_kwargs={'translation': -0.5})
         infer_params = simple_model.get_infer_params_defaults()
         
-        # Get quantiles from predictor
-        pred_quantiles = predict.quantiles(infer_params=infer_params)
+        # Get quantile from predictor
+        pred_quantile = predict.quantile(infer_params=infer_params)
         
-        # Get quantiles directly
+        # Get quantile directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
-        direct_quantiles = lognormal_quantiles(
+        direct_quantile = lognormal_quantile(
             [0.05, 0.25, 0.5, 0.75, 0.95],
             mean,
             cov,
             translation=-0.5
         )
         
-        assert jnp.allclose(pred_quantiles, direct_quantiles)
+        assert jnp.allclose(pred_quantile, direct_quantile)
     
-    def test_conditional_quantiles(self, simple_model):
-        """Test conditional quantiles with lognormal."""
+    def test_conditional_quantile(self, simple_model):
+        """Test conditional quantile with lognormal."""
         predict = Predict(simple_model, surrogate='lognormal',
                             surrogate_kwargs={'translation': -0.5})
         infer_params = simple_model.get_infer_params_defaults()
         data = jnp.array([1.0])
         
-        # Get conditional quantiles
+        # Get conditional quantile
         q_vals = [0.1, 0.9]
-        pred_quantiles = predict.quantiles(q=q_vals, infer_params=infer_params, data=data)
+        pred_quantile = predict.quantile(q=q_vals, infer_params=infer_params, data=data)
         
         # Get directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
         cond_mean, cond_cov = lognormal_conditional_cumulants(mean, cov, data, translation=-0.5)
-        direct_quantiles = lognormal_quantiles(
+        direct_quantile = lognormal_quantile(
             q_vals,
             cond_mean,
             cond_cov,
             translation=-0.5
         )
         
-        assert jnp.allclose(pred_quantiles, direct_quantiles)
+        assert jnp.allclose(pred_quantile, direct_quantile)
     
     def test_conditional_cumulants(self, simple_model):
         """Test conditional_cumulants with lognormal."""
@@ -171,7 +171,7 @@ class TestLognormalSurrogate:
 class TestVmapCompatibility:
     """Tests for vmap over multiple infer_params."""
     
-    def test_vmap_quantiles(self, simple_model):
+    def test_vmap_quantile(self, simple_model):
         """Test vmap over multiple parameter sets."""
         predict = Predict(simple_model, surrogate='normal')
         
@@ -186,21 +186,21 @@ class TestVmapCompatibility:
             params1, params2, params3
         )
         
-        # vmap over predictor.quantiles
-        vmapped_quantiles = jax.vmap(
-            lambda params: predict.quantiles(infer_params=params)
+        # vmap over predictor.quantile
+        vmapped_quantile = jax.vmap(
+            lambda params: predict.quantile(infer_params=params)
         )(stacked_params)
         
         # Should have shape (3, len(default_q), n_observables)
         # 3 parameter sets, 5 default quantiles, 2 observables
-        assert vmapped_quantiles.shape == (3, 5, 2)
+        assert vmapped_quantile.shape == (3, 5, 2)
         
         # Verify results match individual calls
-        q1 = predict.quantiles(infer_params=params1)
-        assert jnp.allclose(vmapped_quantiles[0], q1)
+        q1 = predict.quantile(infer_params=params1)
+        assert jnp.allclose(vmapped_quantile[0], q1)
     
-    def test_vmap_conditional_quantiles(self, simple_model):
-        """Test vmap with conditional quantiles."""
+    def test_vmap_conditional_quantile(self, simple_model):
+        """Test vmap with conditional quantile."""
         predict = Predict(simple_model, surrogate='normal')
         data = jnp.array([1.2])
         
@@ -213,12 +213,12 @@ class TestVmapCompatibility:
         )
         
         # vmap with fixed data
-        vmapped_quantiles = jax.vmap(
-            lambda params: predict.quantiles(infer_params=params, data=data, q=[0.5])
+        vmapped_quantile = jax.vmap(
+            lambda params: predict.quantile(infer_params=params, data=data, q=[0.5])
         )(stacked_params)
         
         # Should have shape (2, 1, 1) - 2 params, 1 quantile, 1 unobserved
-        assert vmapped_quantiles.shape == (2, 1, 1)
+        assert vmapped_quantile.shape == (2, 1, 1)
 
 
 class TestErrorCases:
@@ -249,14 +249,14 @@ class TestEdgeCases:
         predict = Predict(simple_model, surrogate='normal')
         
         # Should use model defaults
-        quantiles = predict.quantiles()
+        result = predict.quantile()
         
         # Should match explicit defaults
-        explicit_quantiles = predict.quantiles(
+        explicit_result = predict.quantile(
             infer_params=simple_model.get_infer_params_defaults()
         )
         
-        assert jnp.allclose(quantiles, explicit_quantiles)
+        assert jnp.allclose(result, explicit_result)
     
     def test_single_observation_conditional(self, simple_model):
         """Test conditional with single observation."""
@@ -264,20 +264,20 @@ class TestEdgeCases:
         infer_params = simple_model.get_infer_params_defaults()
         data = jnp.array([1.5])  # Single observation
         
-        # Should return quantiles for 1 unobserved variable
-        quantiles = predict.quantiles(infer_params=infer_params, data=data)
+        # Should return quantile for 1 unobserved variable
+        result = predict.quantile(infer_params=infer_params, data=data)
         
         # Shape should be (len(default_q), 1)
-        assert quantiles.shape == (5, 1)
+        assert result.shape == (5, 1)
     
-    def test_custom_quantiles(self, simple_model):
+    def test_custom_quantile(self, simple_model):
         """Test with custom quantile values."""
         predict = Predict(simple_model, surrogate='normal')
         infer_params = simple_model.get_infer_params_defaults()
         
         # Custom q values
         q_vals = [0.1, 0.9]
-        quantiles = predict.quantiles(q=q_vals, infer_params=infer_params)
+        result = predict.quantile(q=q_vals, infer_params=infer_params)
         
         # Should have shape (2, 2) - 2 quantiles, 2 observables
-        assert quantiles.shape == (2, 2)
+        assert result.shape == (2, 2)

@@ -2,24 +2,24 @@
 Tests for surrogate quantile functions.
 
 Tests verify:
-1. Normal quantiles return correct values
-2. Lognormal quantiles return correct values
+1. Normal quantile returns correct values
+2. Lognormal quantile returns correct values
 3. Proper broadcasting for scalar vs vector parameters
 4. Different translation values for lognormal
-5. End-to-end: mean/cov → quantiles
+5. End-to-end: mean/cov → quantile
 """
 import pytest
 import jax.numpy as jnp
 from jax.scipy.stats import norm
 from epgf.model.surrogate import (
-    normal_quantiles,
-    lognormal_quantiles,
+    normal_quantile,
+    lognormal_quantile,
     extract_lognormal_params
 )
 
 
-class TestNormalQuantiles:
-    """Tests for normal distribution quantiles."""
+class TestNormalQuantile:
+    """Tests for normal distribution quantile."""
 
     def test_scalar_parameters_median(self):
         """Test median with scalar parameters."""
@@ -27,7 +27,7 @@ class TestNormalQuantiles:
         cov = 4.0  # variance, so std=2
         q = 0.5
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Median of normal distribution equals mean
         assert jnp.allclose(result, mean, rtol=1e-6)
@@ -38,7 +38,7 @@ class TestNormalQuantiles:
         cov = 1.0  # variance=1, std=1
         q = jnp.array([0.025, 0.5, 0.975])
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Compare with direct calculation
         std = jnp.sqrt(cov)
@@ -54,7 +54,7 @@ class TestNormalQuantiles:
         cov = jnp.array([0.25, 1.0, 2.25])  # variances, so std=[0.5, 1.0, 1.5]
         q = 0.5
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Median should equal mean for each distribution
         assert jnp.allclose(result, mean, rtol=1e-6)
@@ -66,7 +66,7 @@ class TestNormalQuantiles:
         cov = jnp.array([1.0, 4.0])  # variances, so std=[1.0, 2.0]
         q = jnp.array([0.25, 0.5, 0.75])
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Check shape: (num_quantiles, num_distributions)
         assert result.shape == (3, 2)
@@ -87,7 +87,7 @@ class TestNormalQuantiles:
                          [0.5, 4.0]])  # off-diagonal ignored
         q = jnp.array([0.25, 0.5, 0.75])
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Check shape
         assert result.shape == (3, 2)
@@ -104,7 +104,7 @@ class TestNormalQuantiles:
         cov = 2.25  # variance, std=1.5
         q = jnp.array([0.1, 0.3, 0.5, 0.7, 0.9])
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Quantiles should be strictly increasing
         assert jnp.all(jnp.diff(result) > 0)
@@ -115,7 +115,7 @@ class TestNormalQuantiles:
         cov = 1.0  # variance=1, std=1
         q = jnp.array([0.001, 0.999])
 
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         std = jnp.sqrt(cov)
         # Should be far from mean
@@ -123,8 +123,8 @@ class TestNormalQuantiles:
         assert result[1] > mean + 3 * std
 
 
-class TestLognormalQuantiles:
-    """Tests for lognormal distribution quantiles."""
+class TestLognormalQuantile:
+    """Tests for lognormal distribution quantile."""
 
     def test_scalar_parameters_default_translation(self):
         """Test with scalar parameters and default translation."""
@@ -133,7 +133,7 @@ class TestLognormalQuantiles:
         q = 0.5
         translation = -0.5
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Compute expected via extract_lognormal_params
         params = extract_lognormal_params(mean, cov, translation)
@@ -147,7 +147,7 @@ class TestLognormalQuantiles:
         q = jnp.array([0.025, 0.5, 0.975])
         translation = -0.5
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Direct calculation
         params = extract_lognormal_params(mean, cov, translation)
@@ -165,7 +165,7 @@ class TestLognormalQuantiles:
         q = 0.5
         translation = -0.5
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Median: translation + exp(log_space_mean)
         params = extract_lognormal_params(mean, cov, translation)
@@ -180,7 +180,7 @@ class TestLognormalQuantiles:
         q = jnp.array([0.25, 0.5, 0.75])
         translation = 0.0
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Check shape: (num_quantiles, num_distributions)
         assert result.shape == (3, 2)
@@ -199,7 +199,7 @@ class TestLognormalQuantiles:
         q = jnp.array([0.25, 0.5, 0.75])
         translation = -0.5
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Check shape
         assert result.shape == (3, 2)
@@ -222,7 +222,7 @@ class TestLognormalQuantiles:
         results = []
 
         for trans in translations:
-            result = lognormal_quantiles(q, mean, cov, trans)
+            result = lognormal_quantile(q, mean, cov, trans)
             results.append(result)
 
         # All should be finite
@@ -243,7 +243,7 @@ class TestLognormalQuantiles:
         q = jnp.array([0.1, 0.3, 0.5, 0.7, 0.9])
         translation = -0.5
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Quantiles should be strictly increasing
         assert jnp.all(jnp.diff(result) > 0)
@@ -255,22 +255,22 @@ class TestLognormalQuantiles:
         q = jnp.array([0.001, 0.5, 0.999])
         translation = -2.0
 
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # All values should be strictly greater than translation
         assert jnp.all(result > translation)
 
 
-class TestEndToEndQuantiles:
-    """End-to-end tests: mean/cov → quantiles."""
+class TestEndToEndQuantile:
+    """End-to-end tests: mean/cov → quantile."""
 
     def test_normal_2d(self):
-        """Test 2D normal quantiles."""
+        """Test 2D normal quantile."""
         mean = jnp.array([5.0, 10.0])
         cov = jnp.diag(jnp.array([1.0, 4.0]))
 
         q = jnp.array([0.025, 0.5, 0.975])
-        result = normal_quantiles(q, mean, cov)
+        result = normal_quantile(q, mean, cov)
 
         # Check shape
         assert result.shape == (3, 2)
@@ -279,13 +279,13 @@ class TestEndToEndQuantiles:
         assert jnp.allclose(result[1, :], mean, rtol=1e-6)
 
     def test_lognormal_2d(self):
-        """Test 2D lognormal quantiles from target mean/cov."""
+        """Test 2D lognormal quantile from target mean/cov."""
         mean = jnp.array([5.0, 10.0])
         cov = jnp.diag(jnp.array([1.0, 4.0]))
         translation = -0.5
 
         q = jnp.array([0.025, 0.5, 0.975])
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Check shape
         assert result.shape == (3, 2)
@@ -298,13 +298,13 @@ class TestEndToEndQuantiles:
         assert jnp.allclose(median_values, mean, rtol=0.2)
 
     def test_lognormal_single_dimension(self):
-        """Test 1D lognormal quantiles."""
+        """Test 1D lognormal quantile."""
         mean = 8.0
         cov = 2.0
         translation = 0.0
 
         q = jnp.array([0.1, 0.5, 0.9])
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Check shape
         assert result.shape == (3,)
@@ -320,7 +320,7 @@ class TestEndToEndQuantiles:
 
         # Compute median
         q = 0.5
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Check shape
         assert result.shape == (4,)
@@ -339,7 +339,7 @@ class TestEndToEndQuantiles:
 
         # Compute 95% credible interval
         q = jnp.array([0.025, 0.975])
-        result = lognormal_quantiles(q, mean, cov, translation)
+        result = lognormal_quantile(q, mean, cov, translation)
 
         # Check shape: (2 quantiles, 2 distributions)
         assert result.shape == (2, 2)
@@ -348,6 +348,6 @@ class TestEndToEndQuantiles:
         assert jnp.all(result[0, :] < result[1, :])
 
         # Median should be between bounds
-        median = lognormal_quantiles(0.5, mean, cov, translation)
+        median = lognormal_quantile(0.5, mean, cov, translation)
         assert jnp.all(result[0, :] < median)
         assert jnp.all(median < result[1, :])

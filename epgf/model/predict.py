@@ -5,10 +5,22 @@ This module provides the Predict class for computing quantiles and
 conditional predictions using surrogate distributions.
 """
 
+from functools import partial
+
 import jax.numpy as jnp
-from .surrogate import (normal_quantiles, lognormal_quantiles,
+from .surrogate import (normal_quantile, lognormal_quantile,
                         normal_conditional_cumulants, lognormal_conditional_cumulants,
                         normal_sample, lognormal_sample)
+
+
+def _bind_kwargs(fn, **kwargs):
+    """Bind kwargs to function and append note to docstring."""
+    if not kwargs:
+        return fn
+    bound = partial(fn, **kwargs)
+    kwargs_str = ", ".join(f"{k}={v}" for k, v in kwargs.items())
+    bound.__doc__ = fn.__doc__ + f"\n\nNote\n----\nPre-configured with {kwargs_str}."
+    return bound
 
 
 class Predict:
@@ -30,7 +42,7 @@ class Predict:
     Examples
     --------
     >>> predict = Predict(model, surrogate='lognormal')
-    >>> quantiles = predict.quantiles(q=[0.05, 0.5, 0.95], infer_params=params)
+    >>> result = predict.quantile(q=[0.05, 0.5, 0.95], infer_params=params)
     >>> cond_mean, cond_cov = predict.conditional_cumulants(infer_params=params, data=obs)
     """
 
@@ -40,19 +52,19 @@ class Predict:
         self.cov_fn = model.cov
         self.infer_params_defaults = model.get_infer_params_defaults()
 
-        # Store surrogate settings
+        # Store surrogate type
         self.surrogate = surrogate
-        self.surrogate_kwargs = surrogate_kwargs if surrogate_kwargs is not None else {}
+        kwargs = surrogate_kwargs if surrogate_kwargs is not None else {}
 
-        # Select appropriate functions based on surrogate type
+        # Select and bind appropriate functions based on surrogate type
         if surrogate == 'normal':
-            self.quantile_fn = normal_quantiles
+            self.quantile_fn = normal_quantile
             self.cond_cumulants_fn = normal_conditional_cumulants
             self.sample_fn = normal_sample
         elif surrogate == 'lognormal':
-            self.quantile_fn = lognormal_quantiles
-            self.cond_cumulants_fn = lognormal_conditional_cumulants
-            self.sample_fn = lognormal_sample
+            self.quantile_fn = _bind_kwargs(lognormal_quantile, **kwargs)
+            self.cond_cumulants_fn = _bind_kwargs(lognormal_conditional_cumulants, **kwargs)
+            self.sample_fn = _bind_kwargs(lognormal_sample, **kwargs)
         else:
             raise ValueError(f"Unknown surrogate: {surrogate}")
 
@@ -90,11 +102,11 @@ class Predict:
         if data is None:
             return mean, cov
         else:
-            return self.cond_cumulants_fn(mean, cov, data, **self.surrogate_kwargs)
+            return self.cond_cumulants_fn(mean, cov, data)
 
-    def quantiles(self, q=[0.05, 0.25, 0.5, 0.75, 0.95], infer_params=None, data=None):
+    def quantile(self, q=[0.05, 0.25, 0.5, 0.75, 0.95], infer_params=None, data=None):
         """
-        Compute predictive quantiles.
+        Compute predictive quantile values.
 
         Parameters
         ----------
@@ -107,19 +119,19 @@ class Predict:
 
         Returns
         -------
-        quantiles : array
+        array
             Shape (len(q), n) for unconditional case
             Shape (len(q), n-k) for conditional case with k observations
 
         Examples
         --------
         >>> # Unconditional 95% credible interval
-        >>> quantiles = predict.quantiles(q=[0.025, 0.975])
+        >>> result = predict.quantile(q=[0.025, 0.975])
         >>> # Conditional quantiles given first 5 observations
-        >>> cond_quantiles = predict.quantiles(data=obs[:5])
+        >>> cond_result = predict.quantile(data=obs[:5])
         """
         mean, cov = self.conditional_cumulants(infer_params, data)
-        return self.quantile_fn(q, mean, cov, **self.surrogate_kwargs)
+        return self.quantile_fn(q, mean, cov)
 
     def sample(self, seed, num_samples, infer_params=None, data=None):
         """
@@ -150,4 +162,4 @@ class Predict:
         >>> cond_samples = predict.sample(seed=42, num_samples=1000, data=obs[:5])
         """
         mean, cov = self.conditional_cumulants(infer_params, data)
-        return self.sample_fn(mean, cov, seed, num_samples, **self.surrogate_kwargs)
+        return self.sample_fn(mean, cov, seed, num_samples)
