@@ -407,14 +407,15 @@ class EpiModel(Model):
 
         return step
 
-    def _get_cgf(self) -> Callable:
+
+    def _get_pgf(self) -> Callable:
         """
-        Get a JIT-compiled CGF function that evolves the system over T time steps.
+        Get a JIT-compiled PGF function that evolves the system over T time steps.
 
         Returns
         -------
-        cgf : callable
-            JIT-compiled function with signature cgf(x, infer_params) -> result
+        pgf : callable
+            JIT-compiled function with signature pgf(y, infer_params) -> result
         """
         fixed_params = self.fixed_params.copy()
         virtual_params_resolver = self.virtual_params_resolver
@@ -427,14 +428,12 @@ class EpiModel(Model):
         x0 = {state: jnp.ones(self.num_categories) for state in self.states}
 
         @jax.jit
-        def cgf(y, infer_params):
+        def pgf(y, infer_params):
             x = x0.copy()
             virtual_params = virtual_params_resolver(infer_params)
             params = fixed_params | infer_params | virtual_params
 
-            y_exp = jax.tree.map(jnp.exp, y)
-
-            obs = observables_function(y_exp, params)
+            obs = observables_function(y, params)
 
             # Reverse obs arrays along time dimension for backward iteration
             obs_reversed = {state: obs[state][::-1] for state in obs}
@@ -448,12 +447,30 @@ class EpiModel(Model):
                 return step_function(x, params_t), None
 
             x, _ = jax.lax.scan(body_fn, x, (time_indices_reversed, obs_reversed))
-            x = initial_condition_func(x, params)
 
-            return jax.tree.map(jnp.log, x)
+            return initial_condition_func(x, params)
+
+        return pgf
+
+
+    def _get_cgf(self) -> Callable:
+        """
+        Get a JIT-compiled CGF function that evolves the system over T time steps.
+
+        Returns
+        -------
+        cgf : callable
+            JIT-compiled function with signature cgf(y, infer_params) -> result
+        """
+        pgf = self.pgf
+
+        @jax.jit
+        def cgf(y, infer_params):
+            y_exp = jax.tree.map(jnp.exp, y)
+
+            return jax.tree.map(jnp.log, pgf(y_exp, infer_params))
 
         return cgf
-
 
 
     def _rebuild(self) -> None:
@@ -463,6 +480,7 @@ class EpiModel(Model):
         super()._rebuild()
         self.observables_function = self._get_observables_function()
         self.step_function = self._get_step_function()
+        self.pgf = self._get_pgf()
         self.cgf = self._get_cgf()
 
         # Define mean, cov and derivative with respect to infer params
