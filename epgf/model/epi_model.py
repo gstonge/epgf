@@ -343,7 +343,7 @@ class EpiModel(Model):
 
         def observables_function(y, params):
             # Initialize obs as dict of 2D arrays: {state: array(T, num_categories)}
-            obs = {state: jnp.ones((T, num_categories)) for state in states}
+            obs = {state: jnp.ones((T, num_categories), dtype=y.dtype) for state in states}
 
             # Process observables grouped by state
             for state, obs_list in state_obs_map.items():
@@ -389,7 +389,7 @@ class EpiModel(Model):
         mobility_processes = self.mobility_processes.copy()
 
         new_states = self.new_states.copy()
-        reset = jnp.ones(self.num_categories)
+        num_categories = self.num_categories
 
         def step(x, params):
             x_next = x.copy() #since going backward in time, x represents states at next time
@@ -401,8 +401,10 @@ class EpiModel(Model):
                 mobility_func(x, params)
 
             #new states are reset at the end of a day
+            sample_array = x[next(iter(x))]
+            reset = jnp.ones(num_categories, dtype=sample_array.dtype)
             for new_state in new_states:
-                x[new_state] = reset.copy()
+                x[new_state] = reset
             return x
 
         return step
@@ -424,12 +426,12 @@ class EpiModel(Model):
         initial_condition_func = self.initial_condition_func
         observables_function = self.observables_function
         T = self.T
-        #initialize state variables (and marginalize on them)
-        x0 = {state: jnp.ones(self.num_categories) for state in self.states}
+        states = self.states.copy()
+        num_categories = self.num_categories
 
         @jax.jit
         def pgf(y, infer_params):
-            x = x0.copy()
+            x = {state: jnp.ones(num_categories, dtype=y.dtype) for state in states}
             virtual_params = virtual_params_resolver(infer_params)
             params = fixed_params | infer_params | virtual_params
 
