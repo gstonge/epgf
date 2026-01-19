@@ -24,7 +24,7 @@
     - For multivariate lognormal, transform data to logspace & apply MVN conditioning to get new
       parametrization
 - [x] Gaussian process prior
-- [ ] Hierarchical Bayes. Prior parameters (e.g., scale / shape) could also be ParamName; in this case, they are
+- [x] Hierarchical Bayes. Prior parameters (e.g., scale / shape) could also be ParamName; in this case, they are
   inferred and must be defined as a model parameter; a prior (hyperprior) should be defined for the
   parameter
 
@@ -38,4 +38,5 @@
 - [ ] LogLikelihood API: to align with other packages, the data should be passed at creation
     - The LogPosterior API should be adapted accordingly
 
-- [ ] Prior module: priors renamed to LogDensity? These are generic PDF.
+- [X] Prior module: priors renamed to LogDensity? These are generic PDF. Now prior module
+  deprecated.
