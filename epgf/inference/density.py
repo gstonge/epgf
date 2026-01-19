@@ -32,7 +32,7 @@ def NormalLogDensity(variate: ParamName, mean: ParamInput, std: ParamInput):
     Parameters
     ----------
     variate : ParamName
-        Name of the variate in infer_params
+        Name of the variate in params
     mean : ParamInput
         Mean parameter (ParamName or fixed value)
     std : ParamInput
@@ -41,15 +41,15 @@ def NormalLogDensity(variate: ParamName, mean: ParamInput, std: ParamInput):
     Returns
     -------
     logdensity : callable
-        Function with signature logdensity(infer_params) -> scalar
+        Function with signature logdensity(params) -> scalar
     """
     mean_is_param = isinstance(mean, ParamName)
     std_is_param = isinstance(std, ParamName)
 
-    def logdensity(infer_params):
-        x = infer_params[variate]
-        m = infer_params[mean] if mean_is_param else mean
-        s = infer_params[std] if std_is_param else std
+    def logdensity(params):
+        x = params[variate]
+        m = params[mean] if mean_is_param else mean
+        s = params[std] if std_is_param else std
         return jnp.sum(-0.5 * jnp.log(2 * jnp.pi) - jnp.log(s) - 0.5 * ((x - m) / s)**2)
 
     return logdensity
@@ -62,7 +62,7 @@ def LaplaceLogDensity(variate: ParamName, loc: ParamInput, scale: ParamInput):
     Parameters
     ----------
     variate : ParamName
-        Name of the variate in infer_params
+        Name of the variate in params
     loc : ParamInput
         Location parameter (ParamName or fixed value)
     scale : ParamInput
@@ -71,15 +71,15 @@ def LaplaceLogDensity(variate: ParamName, loc: ParamInput, scale: ParamInput):
     Returns
     -------
     logdensity : callable
-        Function with signature logdensity(infer_params) -> scalar
+        Function with signature logdensity(params) -> scalar
     """
     loc_is_param = isinstance(loc, ParamName)
     scale_is_param = isinstance(scale, ParamName)
 
-    def logdensity(infer_params):
-        x = infer_params[variate]
-        l = infer_params[loc] if loc_is_param else loc
-        s = infer_params[scale] if scale_is_param else scale
+    def logdensity(params):
+        x = params[variate]
+        l = params[loc] if loc_is_param else loc
+        s = params[scale] if scale_is_param else scale
         return jnp.sum(-jnp.log(2 * s) - jnp.abs(x - l) / s)
 
     return logdensity
@@ -95,7 +95,7 @@ def LogGammaLogDensity(variate: ParamName, shape: ParamInput, scale: ParamInput)
     Parameters
     ----------
     variate : ParamName
-        Name of the variate in infer_params
+        Name of the variate in params
     shape : ParamInput
         Shape parameter (ParamName or fixed value, > 0)
     scale : ParamInput
@@ -104,15 +104,15 @@ def LogGammaLogDensity(variate: ParamName, shape: ParamInput, scale: ParamInput)
     Returns
     -------
     logdensity : callable
-        Function with signature logdensity(infer_params) -> scalar
+        Function with signature logdensity(params) -> scalar
     """
     shape_is_param = isinstance(shape, ParamName)
     scale_is_param = isinstance(scale, ParamName)
 
-    def logdensity(infer_params):
-        x = infer_params[variate]
-        sh = infer_params[shape] if shape_is_param else shape
-        sc = infer_params[scale] if scale_is_param else scale
+    def logdensity(params):
+        x = params[variate]
+        sh = params[shape] if shape_is_param else shape
+        sc = params[scale] if scale_is_param else scale
         return jnp.sum(-jax.scipy.special.gammaln(sh) - sh * jnp.log(sc) +
                        sh * x - jnp.exp(x) / sc)
 
@@ -127,7 +127,7 @@ def Matern3halfLogDensity(variate: ParamName, mean: ParamInput, length_scale: Pa
     Parameters
     ----------
     variate : ParamName
-        Name of the variate in infer_params. Should be an array of length `size`.
+        Name of the variate in params. Should be an array of length `size`.
     mean : ParamInput
         Mean of the GP (ParamName or fixed value). Scalar or array of length `size`.
     length_scale : ParamInput
@@ -140,7 +140,7 @@ def Matern3halfLogDensity(variate: ParamName, mean: ParamInput, length_scale: Pa
     Returns
     -------
     logdensity : callable
-        Function with signature logdensity(infer_params) -> scalar
+        Function with signature logdensity(params) -> scalar
     """
     mean_is_param = isinstance(mean, ParamName)
     length_scale_is_param = isinstance(length_scale, ParamName)
@@ -154,11 +154,11 @@ def Matern3halfLogDensity(variate: ParamName, mean: ParamInput, length_scale: Pa
     eye = jnp.eye(size)
     norm_const = -size * jnp.log(2 * jnp.pi) / 2
 
-    def logdensity(infer_params):
-        x = infer_params[variate]
-        m = infer_params[mean] if mean_is_param else mean
-        ls = infer_params[length_scale] if length_scale_is_param else length_scale
-        mag = infer_params[magnitude] if magnitude_is_param else magnitude
+    def logdensity(params):
+        x = params[variate]
+        m = params[mean] if mean_is_param else mean
+        ls = params[length_scale] if length_scale_is_param else length_scale
+        mag = params[magnitude] if magnitude_is_param else magnitude
 
         cov = mag**2 * (1 + a * d / ls) * jnp.exp(-a * d / ls)
         cov = cov + 1e-6 * eye
