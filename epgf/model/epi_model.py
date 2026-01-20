@@ -342,8 +342,9 @@ class EpiModel(Model):
             })
 
         def observables_function(y, params):
-            # Initialize obs as dict of 2D arrays: {state: array(T, num_categories)}
-            obs = {state: jnp.ones((T, num_categories), dtype=y.dtype) for state in states}
+            # Initialize obs as dict of 2D arrays: {state: array(T+1, num_categories)}
+            # Index 0 corresponds to t=0 (initial state), index T corresponds to t=T
+            obs = {state: jnp.ones((T + 1, num_categories), dtype=y.dtype) for state in states}
 
             # Process observables grouped by state
             for state, obs_list in state_obs_map.items():
@@ -354,16 +355,16 @@ class EpiModel(Model):
                     obs_idx = obs_info['obs_idx']
                     func_value = obs_info['func'](y[obs_idx], params)
                     categories = obs_info['categories']
-                    t_obs_array = obs_info['t_obs'] - 1
+                    t_obs_array = obs_info['t_obs']  # 0-indexed: t=0 is initial state
 
                     # Create boolean mask for conditional update (avoids advanced indexing)
-                    time_indices = jnp.arange(T)[:, None]  # Shape (T, 1)
+                    time_indices = jnp.arange(T + 1)[:, None]  # Shape (T+1, 1)
                     cat_indices = jnp.arange(num_categories)[None, :]  # Shape (1, num_categories)
 
                     # Mask is True where we should multiply by func_value
-                    time_mask = jnp.isin(time_indices, t_obs_array)  # Shape (T, 1)
+                    time_mask = jnp.isin(time_indices, t_obs_array)  # Shape (T+1, 1)
                     cat_mask = jnp.isin(cat_indices, categories)  # Shape (1, num_categories)
-                    mask = time_mask & cat_mask  # Shape (T, num_categories)
+                    mask = time_mask & cat_mask  # Shape (T+1, num_categories)
 
                     # Apply conditional update
                     state_obs = jnp.where(mask, state_obs * func_value, state_obs)
@@ -437,18 +438,25 @@ class EpiModel(Model):
 
             obs = observables_function(y, params)
 
-            # Reverse obs arrays along time dimension for backward iteration
-            obs_reversed = {state: obs[state][::-1] for state in obs}
-            # Create reversed time indices
-            time_indices_reversed = jnp.arange(T-1, -1, -1)
+            # Split observables: obs_initial for t=0, obs_scan for t=1,...,T
+            obs_initial = {state: obs[state][0] for state in obs}
+            obs_scan = {state: obs[state][1:] for state in obs}  # Shape (T, num_categories)
+
+            # Reverse obs_scan for backward iteration: t=T, T-1, ..., 1
+            obs_scan_reversed = {state: obs_scan[state][::-1] for state in obs_scan}
+            # Time indices for parameter slicing: T-1, T-2, ..., 0 (for T dynamics steps)
+            time_indices_reversed = jnp.arange(T - 1, -1, -1)
 
             def body_fn(x, inputs):
                 t_idx, obs_t = inputs
                 params_t = time_slicer(params, t_idx)
-                x = jax.tree.map(lambda a, b: a*b, x, obs_t)
+                x = jax.tree.map(lambda a, b: a * b, x, obs_t)
                 return step_function(x, params_t), None
 
-            x, _ = jax.lax.scan(body_fn, x, (time_indices_reversed, obs_reversed))
+            x, _ = jax.lax.scan(body_fn, x, (time_indices_reversed, obs_scan_reversed))
+
+            # Apply observables at t=0 (initial state)
+            x = jax.tree.map(lambda a, b: a * b, x, obs_initial)
 
             return initial_condition_func(x, params)
 
