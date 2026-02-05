@@ -105,3 +105,55 @@ def NormalLogPrior(key: ParamName, mean: float, std: float):
                 0.5 * ((infer_params[key] - mean) / std)**2)
 
     return jax.jit(logprior)
+
+
+def Matern3halfLogPrior(key: ParamName, mean, length_scale: float, magnitude: float, size: int):
+    """
+    Create a Matern 3/2 Gaussian process prior for a time-varying parameter.
+
+    Parameters
+    ----------
+    key : ParamName
+        Name of the parameter in the infer_params dict. The parameter
+        should be an array of length `size`.
+    mean : float or array-like
+        Mean of the GP. Scalar (constant) or array of length `size`.
+    length_scale : float
+        Length scale parameter (> 0). Controls correlation decay.
+        Larger values produce smoother, more correlated processes.
+    magnitude : float
+        Signal standard deviation (> 0). Controls typical deviation
+        magnitude from the mean.
+    size : int
+        Number of points for the grid.
+
+    Returns
+    -------
+    logprior : callable
+        JIT-compiled function with signature logprior(infer_params) -> scalar
+
+    Examples
+    --------
+    >>> logprior_R = Matern3halfLogPrior('log_R', mean=0.0, length_scale=7.0,
+    ...                                   magnitude=0.1, size=100)
+    >>> lp = logprior_R({'log_R': jnp.zeros(100)})
+    """
+    # Precompute Matern 3/2 covariance matrix
+    t = jnp.arange(size)
+    tmat1, tmat2 = jnp.meshgrid(t, t)
+    d = jnp.abs(tmat1 - tmat2)
+    a = jnp.sqrt(3.)
+    cov = magnitude**2 * (1 + a * d / length_scale) * jnp.exp(-a * d / length_scale)
+    cov = cov + 1e-6 * jnp.eye(size)
+    mean_vec = jnp.zeros(size) + mean
+
+    # Precompute normalization constant
+    _, logdet = jnp.linalg.slogdet(cov)
+    normalization = -size * jnp.log(2 * jnp.pi) / 2 - logdet / 2
+
+    def logprior(infer_params):
+        rvec = infer_params[key]
+        v = rvec - mean_vec
+        return normalization - jnp.dot(v, jnp.linalg.solve(cov, v)) / 2
+
+    return jax.jit(logprior)
