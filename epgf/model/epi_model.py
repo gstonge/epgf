@@ -506,7 +506,6 @@ class EpiModel(Model):
         self.dcov = lambda infer_params: dcov_fn(y, infer_params)
 
 
-
     def initial_condition(self):
         """
         Decorator for setting initial condition function.
@@ -534,3 +533,89 @@ class EpiModel(Model):
             self._rebuild()
             return init_func
         return decorator
+
+
+    def set_initial_condition(self, cluster_size: ParamName, states: List[StateName],
+                              categories: Optional[Any] = None, state_weights: Optional[Any] = None,
+                              category_weights: Optional[Any] = None, dist: str = 'deterministic') -> None:
+        """
+        Set initial condition with individuals distributed across states and categories.
+
+        Parameters
+        ----------
+        cluster_size : ParamName
+            Parameter name for total expected number of individuals
+        states : list of StateName
+            States to seed (must be original states, not new_* states)
+        categories : array-like, optional
+            Category indices to seed. Default is all categories.
+        state_weights : array-like, optional
+            State weights (shape: len(states),). Normalized internally. Default is uniform.
+        category_weights : array-like, optional
+            Category weights (shape: len(categories),). Normalized internally. Default is uniform.
+        dist : str, optional
+            Distribution for cluster size: 'deterministic' (default) or 'poisson'.
+
+        Raises
+        ------
+        ValueError
+            If any state not in original states, cluster_size not defined, or invalid dist
+
+        Examples
+        --------
+        >>> model.set_initial_condition('initial_cases', ['latent', 'infectious'])
+        >>> # With Poisson-distributed initial cases
+        >>> model.set_initial_condition('initial_cases', ['latent'], dist='poisson')
+        """
+        # Validate states (original states only, not new_*)
+        original_states = self.states - self.new_states
+        for state in states:
+            if state not in original_states:
+                raise ValueError(f"State '{state}' not in original model states: {original_states}")
+
+        # Validate parameters
+        if cluster_size not in self.param_names:
+            raise ValueError(f"Parameter '{cluster_size}' not in model parameters")
+
+        # Validate dist
+        if dist not in ('deterministic', 'poisson'):
+            raise ValueError(f"dist must be 'deterministic' or 'poisson', got '{dist}'")
+
+        # Apply defaults
+        if categories is None:
+            categories = jnp.arange(self.num_categories)
+        else:
+            categories = jnp.array(categories)
+
+        num_states = len(states)
+        num_cats = len(categories)
+
+        if state_weights is None:
+            state_weights = jnp.ones(num_states) / num_states
+        else:
+            state_weights = jnp.array(state_weights)
+            state_weights = state_weights / jnp.sum(state_weights)
+
+        if category_weights is None:
+            category_weights = jnp.ones(num_cats) / num_cats
+        else:
+            category_weights = jnp.array(category_weights)
+            category_weights = category_weights / jnp.sum(category_weights)
+
+        # extend weights over both dimensions
+        sw = state_weights[:, None]
+        cw = category_weights[None, :]
+
+        def weighted_pgf_arg(x):
+            xstack = jnp.stack([x[state][categories] for state in states])
+            return jnp.sum(sw * cw * xstack)
+
+        if dist == 'poisson':
+            def init(x, params):
+                return jnp.exp(params[cluster_size] * (weighted_pgf_arg(x) - 1))
+        else:  # deterministic
+            def init(x, params):
+                return weighted_pgf_arg(x) ** params[cluster_size]
+
+        self.initial_condition_func = init
+        self._rebuild()
