@@ -177,12 +177,10 @@ class EpiModel(Model):
         if transition_prob not in self.param_names:
             raise ValueError(f"Parameter '{transition_prob}' not in model parameters")
 
+        @self.transition()
         def transition_func(x, params):
             p = params[transition_prob]
             x[source] = x[source] * (1 - p) + x["new_"+target] * x[target] * p
-
-        self.transition_processes.append(transition_func)
-        self._rebuild()
 
     def add_contagion(self, source: StateName, target: StateName, transmission_prob: ParamName,
                             contact_matrix: ParamName) -> None:
@@ -225,14 +223,11 @@ class EpiModel(Model):
         if contact_matrix not in self.param_names:
             raise ValueError(f"Parameter '{contact_matrix}' not in model parameters")
 
-
+        @self.contagion()
         def contagion_func(x, x_next, params):
             p = params[transmission_prob]
             C = params[contact_matrix]
             x[source] *= jnp.exp(p * C @ (x_next["new_"+target] * x_next[target] - 1))
-
-        self.contagion_processes.append(contagion_func)
-        self._rebuild()
 
 
     def add_mobility(self, source: StateName, mobility_matrix: ParamName) -> None:
@@ -262,12 +257,10 @@ class EpiModel(Model):
         if mobility_matrix not in self.param_names:
             raise ValueError(f"Parameter '{mobility_matrix}' not in model parameters")
 
+        @self.mobility()
         def mobility_func(x, params):
             M = params[mobility_matrix]
             x[source] = M @ x[source]
-
-        self.mobility_processes.append(mobility_func)
-        self._rebuild()
 
 
     def add_observable(self, state: StateName, t_obs: List[int], categories: Optional[Any] = None,
@@ -279,7 +272,7 @@ class EpiModel(Model):
         ----------
         state : StateName
             State name
-        t_obs : list of int
+        t_obs : array-like of int
             Time observation points
         categories : array-like, optional
             Category indices to observe. Default is all categories.
@@ -311,7 +304,7 @@ class EpiModel(Model):
             'categories': jnp.array(categories),
             'func': func
         })
-        self.T = max(self.T, int(jnp.max(t_obs))) # Update maximal time for recursive evaluation
+        self.T = max(self.T, int(max(t_obs))) # Update maximal time for recursive evaluation
         self._rebuild()
 
     def _get_observables_function(self) -> Callable:
@@ -547,7 +540,7 @@ class EpiModel(Model):
             Parameter name for total expected number of individuals
         states : list of StateName
             States to seed (must be original states, not new_* states)
-        categories : array-like, optional
+        categories : array-like of int, optional
             Category indices to seed. Default is all categories.
         state_weights : array-like, optional
             State weights (shape: len(states),). Normalized internally. Default is uniform.
@@ -611,11 +604,10 @@ class EpiModel(Model):
             return jnp.sum(sw * cw * xstack)
 
         if dist == 'poisson':
+            @self.initial_condition()
             def init(x, params):
                 return jnp.exp(params[cluster_size] * (weighted_pgf_arg(x) - 1))
         else:  # deterministic
+            @self.initial_condition()
             def init(x, params):
                 return weighted_pgf_arg(x) ** params[cluster_size]
-
-        self.initial_condition_func = init
-        self._rebuild()
