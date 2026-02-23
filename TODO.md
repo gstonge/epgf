@@ -27,6 +27,7 @@
 - [x] Hierarchical Bayes. Prior parameters (e.g., scale / shape) could also be ParamName; in this case, they are
   inferred and must be defined as a model parameter; a prior (hyperprior) should be defined for the
   parameter
+- [ ] Generalize Gaussian Process to vector parameters (not just time) to simplify definitions
 
 ## Future improvements
 
