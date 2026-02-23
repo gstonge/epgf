@@ -17,6 +17,7 @@ Functions:
 """
 
 from typing import Union, Any, TypeAlias
+import jax
 import jax.numpy as jnp
 import jax.scipy.special
 
@@ -124,18 +125,28 @@ def Matern3halfLogDensity(variate: ParamName, mean: ParamInput, length_scale: Pa
     """
     Factory for Matern 3/2 Gaussian process log-density.
 
+    The GP correlation structure is along the first axis of the variate (of
+    length `size`). Trailing dimensions are treated as independent GPs. When
+    `length_scale` and `magnitude` are scalar, a single kernel is shared across
+    all trailing dimensions (optimized path). When they vary along trailing
+    dimensions, each slice gets its own kernel via vmap.
+
     Parameters
     ----------
     variate : ParamName
-        Name of the variate in params. Should be an array of length `size`.
+        Name of the variate in params. Array of shape ``(size,)`` or
+        ``(size, ...)`` where trailing dimensions are independent GPs.
     mean : ParamInput
-        Mean of the GP (ParamName or fixed value). Scalar or array of length `size`.
+        Mean of the GP (ParamName or fixed value). Scalar or broadcastable
+        to the variate shape.
     length_scale : ParamInput
-        Length scale parameter (ParamName or fixed value, > 0)
+        Length scale parameter (ParamName or fixed value, > 0). Scalar or
+        broadcastable to the variate trailing dimensions.
     magnitude : ParamInput
-        Signal standard deviation (ParamName or fixed value, > 0)
+        Signal standard deviation (ParamName or fixed value, > 0). Scalar or
+        broadcastable to the variate trailing dimensions.
     size : int
-        Number of points for the grid
+        Number of points along the GP grid (first axis of variate).
 
     Returns
     -------
@@ -152,7 +163,7 @@ def Matern3halfLogDensity(variate: ParamName, mean: ParamInput, length_scale: Pa
     d = jnp.abs(tmat1 - tmat2)
     a = jnp.sqrt(3.)
     eye = jnp.eye(size)
-    norm_const = -size * jnp.log(2 * jnp.pi) / 2
+    half_log_2pi = size * jnp.log(2 * jnp.pi) / 2
 
     def logdensity(params):
         x = params[variate]
@@ -160,13 +171,24 @@ def Matern3halfLogDensity(variate: ParamName, mean: ParamInput, length_scale: Pa
         ls = params[length_scale] if length_scale_is_param else length_scale
         mag = params[magnitude] if magnitude_is_param else magnitude
 
-        cov = mag**2 * (1 + a * d / ls) * jnp.exp(-a * d / ls)
-        cov = cov + 1e-6 * eye
+        v = (x - m).reshape(size, -1)
+        n_other = v.shape[1]
 
-        mean_vec = jnp.zeros(size) + m
-        _, logdet = jnp.linalg.slogdet(cov)
+        if jnp.ndim(ls) == 0 and jnp.ndim(mag) == 0:
+            cov = mag**2 * (1 + a * d / ls) * jnp.exp(-a * d / ls) + 1e-6 * eye
+            _, logdet = jnp.linalg.slogdet(cov)
+            quad = jnp.sum(v * jnp.linalg.solve(cov, v))
+            return -n_other * half_log_2pi - n_other * logdet / 2 - quad / 2
+        else:
+            ls_flat = jnp.broadcast_to(ls, x.shape[1:]).reshape(-1)
+            mag_flat = jnp.broadcast_to(mag, x.shape[1:]).reshape(-1)
 
-        v = x - mean_vec
-        return norm_const - logdet / 2 - jnp.dot(v, jnp.linalg.solve(cov, v)) / 2
+            def _single_gp(v_col, ls_i, mag_i):
+                cov = mag_i**2 * (1 + a * d / ls_i) * jnp.exp(-a * d / ls_i) + 1e-6 * eye
+                _, logdet = jnp.linalg.slogdet(cov)
+                quad = jnp.dot(v_col, jnp.linalg.solve(cov, v_col))
+                return -half_log_2pi - logdet / 2 - quad / 2
+
+            return jnp.sum(jax.vmap(_single_gp)(v.T, ls_flat, mag_flat))
 
     return logdensity
