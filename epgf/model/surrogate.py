@@ -248,7 +248,7 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     grad_wrt_mean, grad_wrt_cov = _normal_loglikelihood_gradients(mean, cov, data)
 
     # Chain with parameter Jacobians
-    grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_wrt_mean, dm), dmean)
+    grad_mean_dict = jax.tree.map(lambda dm: jnp.einsum('i,i...->...', grad_wrt_mean, dm), dmean)
     # For covariance: contract over matrix dimensions, keep parameter dimensions
     grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_wrt_cov, dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
@@ -347,7 +347,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     grad_target_cov = grad_mean_wrt_cov + grad_cov_wrt_cov
 
     # Chain with parameter Jacobians
-    grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_target_mean, dm), dmean)
+    grad_mean_dict = jax.tree.map(lambda dm: jnp.einsum('i,i...->...', grad_target_mean, dm), dmean)
     grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_target_cov, dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 
