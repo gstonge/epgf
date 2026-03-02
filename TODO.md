@@ -9,7 +9,7 @@
 
 ## Future features
 
-- [ ] Create a simpler API for users to generate initial conditions, ideas:
+- [x] Create a simpler API for users to generate initial conditions, ideas:
     - one parameter for category distribution (weigh proportion to each category) as a list/array
     - one parameter for dictionary of states and relative proportion, e.g., {'I':0.5, 'L':0.5}
     - one parameter for mean total number to distribute
@@ -27,7 +27,7 @@
 - [x] Hierarchical Bayes. Prior parameters (e.g., scale / shape) could also be ParamName; in this case, they are
   inferred and must be defined as a model parameter; a prior (hyperprior) should be defined for the
   parameter
-- [ ] Generalize Gaussian Process to vector parameters (not just time) to simplify definitions
+- [x] Generalize Gaussian Process to vector parameters (not just time) to simplify definitions
 
 ## Future improvements
 
