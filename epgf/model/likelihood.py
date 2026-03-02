@@ -1,12 +1,17 @@
 import jax
 import jax.numpy as jnp
-from .surrogate import (normal_loglikelihood, normal_grad_loglikelihood,
-                        lognormal_loglikelihood, lognormal_grad_loglikelihood)
+from .surrogate import (normal_loglikelihood, _normal_loglikelihood_gradients,
+                        lognormal_loglikelihood, _lognormal_loglikelihood_gradients)
 
 
 def LogLikelihood(model, surrogate='normal', surrogate_kwargs=None):
     """
     Create a log-likelihood function with custom gradient.
+
+    Uses a custom VJP that avoids materializing the full Jacobian tensors
+    dmean and dcov. Instead, the backward pass computes the gradient via
+    reverse-mode AD through the cumulant functions, contracting with the
+    surrogate likelihood gradients on the fly.
 
     Parameters
     ----------
@@ -36,16 +41,16 @@ def LogLikelihood(model, surrogate='normal', surrogate_kwargs=None):
     # Capture model functions at creation time
     mean_fn = model.mean
     cov_fn = model.cov
-    dmean_fn = model.dmean
-    dcov_fn = model.dcov
 
     # Select surrogate functions
     if surrogate == 'normal':
         ll_fn = normal_loglikelihood
-        grad_ll_fn = normal_grad_loglikelihood
+        surrogate_grad_fn = _normal_loglikelihood_gradients
     elif surrogate == 'lognormal':
         ll_fn = lognormal_loglikelihood
-        grad_ll_fn = lognormal_grad_loglikelihood
+        surrogate_grad_fn = lambda m, c, d: _lognormal_loglikelihood_gradients(
+            mean=m, cov=c, data=d, **surrogate_kwargs
+        )
     else:
         raise ValueError(f"Unknown surrogate: {surrogate}")
 
@@ -58,15 +63,19 @@ def LogLikelihood(model, surrogate='normal', surrogate_kwargs=None):
     def loglikelihood_fwd(infer_params, data):
         mean = mean_fn(infer_params)
         cov = cov_fn(infer_params)
-        dmean = dmean_fn(infer_params)
-        dcov = dcov_fn(infer_params)
         ll = ll_fn(mean, cov, data, **surrogate_kwargs)
-        aux = (mean, dmean, cov, dcov, data)
-        return ll, aux
+        return ll, (infer_params, mean, cov, data)
 
     def loglikelihood_bwd(aux, g):
-        mean, dmean, cov, dcov, data = aux
-        grad_params = grad_ll_fn(mean, dmean, cov, dcov, data, **surrogate_kwargs)
+        infer_params, mean, cov, data = aux
+        dl_dmean, dl_dcov = surrogate_grad_fn(mean, cov, data)
+
+        def scalar_objective(theta):
+            m = mean_fn(theta)
+            c = cov_fn(theta)
+            return jnp.dot(dl_dmean, m) + jnp.sum(dl_dcov * c)
+
+        grad_params = jax.grad(scalar_objective)(infer_params)
         return (jax.tree.map(lambda x: g * x, grad_params), None)
 
     loglikelihood.defvjp(loglikelihood_fwd, loglikelihood_bwd)
