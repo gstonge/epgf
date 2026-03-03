@@ -5,6 +5,24 @@ from typing import Dict, Any, Callable, Set, Optional, TypeAlias
 # Type aliases for clarity
 ParamName: TypeAlias = str
 
+# Supported transforms: maps transform name to (forward_fn, inverse_fn, validator, inverse_label)
+_TRANSFORMS = {
+    'log': {
+        'forward': jnp.log,
+        'inverse': jnp.exp,
+        'validate': lambda v: jnp.any(v <= 0),
+        'validate_msg': "Cannot apply log transform to non-positive value",
+        'inverse_label': 'exp',
+    },
+    'logit': {
+        'forward': lambda v: jnp.log(v / (1 - v)),
+        'inverse': jax.nn.sigmoid,
+        'validate': lambda v: jnp.any((v <= 0) | (v >= 1)),
+        'validate_msg': "Cannot apply logit transform to value outside (0, 1)",
+        'inverse_label': 'sigmoid',
+    },
+}
+
 
 class Model:
     """
@@ -33,7 +51,7 @@ class Model:
         self._virtual_param_funcs = {}
         self.time_varying = set()
         self.param_names = set()
-        self._log_transformed_params = {}
+        self._transformed_params = {}
         self.virtual_params_resolver = self._get_virtual_params_resolver()
         self.time_slicer = self._get_time_slicer()
 
@@ -54,23 +72,26 @@ class Model:
             - 'infer': Parameter will be inferred (value used as default)
         time_varying : bool, default=False
             Whether this parameter varies over time (first dimension is time)
-        transform : str, optional, {'log'}
-            Transformation to apply. If 'log', the parameter will be stored in log-space
-            for inference (e.g., HMC), but automatically exponentiated when used in the model.
+        transform : str, optional, {'log', 'logit'}
+            Transformation to apply for inference in unconstrained space.
+            - 'log': for positive parameters; stores log(value), recovers via exp
+            - 'logit': for probability parameters in (0,1); stores logit(value), recovers via sigmoid
 
         Raises
         ------
         ValueError
             If param_type is not 'fixed' or 'infer'
-            If transform is not None or 'log'
+            If transform is not None, 'log', or 'logit'
             If name already exists in param_names
             If transform='log' and value contains non-positive values
+            If transform='logit' and value is not in (0, 1)
 
         Examples
         --------
         >>> model.add_param('R0', 1.5, param_type='fixed')
         >>> model.add_param('k', 0.1, param_type='infer')
         >>> model.add_param('beta', 0.5, param_type='infer', transform='log')
+        >>> model.add_param('p', 0.3, param_type='infer', transform='logit')
         >>> model.add_param('contact_rates', jnp.array([1.0, 1.2, 1.5]), param_type='fixed', time_varying=True)
         """
         # Check if name already exists
@@ -78,33 +99,36 @@ class Model:
             raise ValueError(f"Parameter name '{name}' already exists in model")
 
         # Validate transform
-        if transform is not None and transform != 'log':
-            raise ValueError(f"transform must be None or 'log', got '{transform}'")
+        if transform is not None and transform not in _TRANSFORMS:
+            raise ValueError(f"transform must be None or one of {list(_TRANSFORMS.keys())}, got '{transform}'")
 
-        # Handle log-transformed inferred parameters
-        if param_type == 'infer' and transform == 'log':
-            # Validate positive values
+        # Handle transformed inferred parameters
+        if param_type == 'infer' and transform is not None:
+            spec = _TRANSFORMS[transform]
+
+            # Validate values
             value_array = jnp.asarray(value)
-            if jnp.any(value_array <= 0):
-                raise ValueError(f"Cannot apply log transform to non-positive value for parameter '{name}'")
+            if spec['validate'](value_array):
+                raise ValueError(f"{spec['validate_msg']} for parameter '{name}'")
 
-            # Store log-transformed version in infer_params_defaults
-            log_name = f'log_{name}'
-            if log_name in self.param_names:
-                raise ValueError(f"Cannot create log-transformed parameter '{log_name}' "
+            # Store transformed version in infer_params_defaults
+            transformed_name = f'{transform}_{name}'
+            if transformed_name in self.param_names:
+                raise ValueError(f"Cannot create transformed parameter '{transformed_name}' "
                                f"because this name already exists")
 
-            log_value = jnp.log(value)
-            self.infer_params_defaults[log_name] = log_value
-            self._log_transformed_params[log_name] = name
+            transformed_value = spec['forward'](value)
+            self.infer_params_defaults[transformed_name] = transformed_value
+            self._transformed_params[transformed_name] = (name, transform)
 
-            # Add native name to param_names (this is what users see)
+            # Add original name to param_names (this is what users see)
             self.param_names.add(name)
 
             # Auto-create virtual param for inverse transform
-            _log_name = log_name
-            def inverse_transform(params):
-                return jnp.exp(params[_log_name])
+            _transformed_name = transformed_name
+            _inverse_fn = spec['inverse']
+            def inverse_transform(params, _tn=_transformed_name, _inv=_inverse_fn):
+                return _inv(params[_tn])
 
             self._virtual_param_funcs[name] = inverse_transform
 
@@ -331,6 +355,46 @@ class Model:
         """
         return self.fixed_params.copy()
 
+    def untransform(self, samples: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
+        """
+        Convert inferred parameters from unconstrained space to original space.
+
+        For each transformed parameter (e.g., log_beta, logit_p), applies the
+        inverse transform (exp, sigmoid) and replaces the key with the original
+        name. Untransformed parameters pass through unchanged.
+
+        Parameters
+        ----------
+        samples : Dict[ParamName, Any]
+            Dictionary of parameter values in unconstrained space, as returned
+            by sampling or optimization (e.g., hmc_sampling, map_estimate).
+            Values can be scalars, 1D arrays (num_samples,), or higher-dimensional.
+
+        Returns
+        -------
+        original_samples : Dict[ParamName, Any]
+            Dictionary with transformed keys replaced by original names and
+            inverse transforms applied. Untransformed keys are unchanged.
+
+        Examples
+        --------
+        >>> model.add_param('beta', 0.5, param_type='infer', transform='log')
+        >>> model.add_param('p', 0.3, param_type='infer', transform='logit')
+        >>> model.add_param('R0', 1.2, param_type='infer')
+        >>> samples = {'log_beta': jnp.array([-0.7, -0.5]), 'logit_p': jnp.array([-0.8, -0.5]), 'R0': jnp.array([1.1, 1.3])}
+        >>> result = model.untransform(samples)
+        >>> # result = {'beta': exp([-0.7, -0.5]), 'p': sigmoid([-0.8, -0.5]), 'R0': [1.1, 1.3]}
+        """
+        out = {}
+        for key, value in samples.items():
+            if key in self._transformed_params:
+                original_name, transform_type = self._transformed_params[key]
+                inverse_fn = _TRANSFORMS[transform_type]['inverse']
+                out[original_name] = inverse_fn(value)
+            else:
+                out[key] = value
+        return out
+
     def summary(self) -> str:
         """
         Get a summary of the model's parameters.
@@ -350,24 +414,26 @@ class Model:
         lines.append(f"\nInferred Parameters ({len(self.infer_params_defaults)}):")
         for name, value in self.infer_params_defaults.items():
             tv_marker = " [TIME-VARYING]" if name in self.time_varying else ""
-            # Check if this is a log-transformed parameter
-            if name in self._log_transformed_params:
-                native_name = self._log_transformed_params[name]
-                lines.append(f"  {name}: {value} (default) [transform: log → {native_name}]{tv_marker}")
+            if name in self._transformed_params:
+                original_name, transform_type = self._transformed_params[name]
+                lines.append(f"  {name}: {value} (default) [transform: {transform_type} \u2192 {original_name}]{tv_marker}")
             else:
                 lines.append(f"  {name}: {value} (default){tv_marker}")
 
         # Separate auto-generated virtual params from user-defined ones
-        auto_virtual = set(self._log_transformed_params.values())
+        auto_virtual = {original for original, _ in self._transformed_params.values()}
         user_virtual = set(self._virtual_param_funcs.keys()) - auto_virtual
 
         if auto_virtual:
             lines.append(f"\nAuto-Generated Virtual Parameters ({len(auto_virtual)}):")
             for name in sorted(auto_virtual):
                 tv_marker = " [TIME-VARYING]" if name in self.time_varying else ""
-                # Find the log param that generates this
-                log_name = [k for k, v in self._log_transformed_params.items() if v == name][0]
-                lines.append(f"  {name} (from exp({log_name})){tv_marker}")
+                # Find the transformed param that generates this
+                transformed_name, transform_type = next(
+                    (k, t) for k, (n, t) in self._transformed_params.items() if n == name
+                )
+                inverse_label = _TRANSFORMS[transform_type]['inverse_label']
+                lines.append(f"  {name} (from {inverse_label}({transformed_name})){tv_marker}")
 
         if user_virtual:
             lines.append(f"\nUser-Defined Virtual Parameters ({len(user_virtual)}):")
