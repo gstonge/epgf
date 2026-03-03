@@ -423,8 +423,10 @@ class EpiModel(Model):
         states = self.states.copy()
         num_categories = self.num_categories
 
+        defaults = self.infer_params_defaults.copy()
+
         @jax.jit
-        def pgf(y, infer_params):
+        def pgf(y, infer_params=defaults):
             x = {state: jnp.ones(num_categories, dtype=y.dtype) for state in states}
             virtual_params = virtual_params_resolver(infer_params)
             params = fixed_params | infer_params | virtual_params
@@ -466,9 +468,10 @@ class EpiModel(Model):
             JIT-compiled function with signature cgf(y, infer_params) -> result
         """
         pgf = self.pgf
+        defaults = self.infer_params_defaults.copy()
 
         @jax.jit
-        def cgf(y, infer_params):
+        def cgf(y, infer_params=defaults):
             y_exp = jax.tree.map(jnp.exp, y)
 
             return jax.tree.map(jnp.log, pgf(y_exp, infer_params))
@@ -488,15 +491,16 @@ class EpiModel(Model):
 
         # Define mean, cov and derivative with respect to infer params
         y = jnp.zeros(len(self.observables))
+        defaults = self.infer_params_defaults.copy()
         mean_fn = jax.jit(jax.jacrev(self.cgf))
         cov_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf)))
         dmean_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf), argnums=1))
         dcov_fn = jax.jit(jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1))
 
-        self.mean = lambda infer_params: mean_fn(y, infer_params)
-        self.cov = lambda infer_params: cov_fn(y, infer_params)
-        self.dmean = lambda infer_params: dmean_fn(y, infer_params)
-        self.dcov = lambda infer_params: dcov_fn(y, infer_params)
+        self.mean = lambda infer_params=defaults: mean_fn(y, infer_params)
+        self.cov = lambda infer_params=defaults: cov_fn(y, infer_params)
+        self.dmean = lambda infer_params=defaults: dmean_fn(y, infer_params)
+        self.dcov = lambda infer_params=defaults: dcov_fn(y, infer_params)
 
 
     def initial_condition(self):
