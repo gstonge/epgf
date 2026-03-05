@@ -75,7 +75,7 @@ class Predict:
         Parameters
         ----------
         infer_params : dict, optional
-            Inferred parameter values. If None, uses model defaults
+            Inferable parameter values. If None, uses model defaults
         data : array, optional
             First k observed values. If None, returns unconditional distribution
 
@@ -113,7 +113,7 @@ class Predict:
         q : list, default=[0.05, 0.25, 0.5, 0.75, 0.95]
             Quantile values in [0, 1]
         infer_params : dict, optional
-            Inferred parameter values. If None, uses model defaults
+            Inferable parameter values. If None, uses model defaults
         data : array, optional
             First k observed values. If None, computes unconditional quantiles
 
@@ -144,7 +144,7 @@ class Predict:
         num_samples : int
             Number of samples to generate
         infer_params : dict, optional
-            Inferred parameter values. If None, uses model defaults
+            Inferable parameter values. If None, uses model defaults
         data : array, optional
             First k observed values. If None, samples from unconditional distribution
 

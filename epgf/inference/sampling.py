@@ -25,7 +25,7 @@ def hmc_sampling(logposterior, infer_params_init, warmup_steps=100, num_samples=
     Args:
         logposterior (callable): Log-posterior density function to sample from.
             Should take a parameter vector and return a scalar log-probability.
-        infer_params_init (dict): Initial inferred parameter values for the sampler.
+        infer_params_init (dict): Initial inferable parameter values for the sampler.
         warmup_steps (int): Number of warmup iterations
         num_samples (int): Number of posterior samples to collect
         seed (int): Seed for the RNG.

@@ -26,18 +26,18 @@ _TRANSFORMS = {
 
 class Model:
     """
-    A model class for managing fixed, inferred, and virtual parameters.
+    A model class for managing fixed, inferable, and virtual parameters.
 
     Fixed parameters are constant throughout inference.
-    Inferred parameters are those to be estimated.
-    Virtual parameters are computed from fixed and inferred parameters.
+    Inferable parameters are those to be estimated.
+    Virtual parameters are computed from fixed and inferable parameters.
 
     Attributes
     ----------
     fixed_params : Dict[ParamName, Any]
         Dictionary of fixed parameter values
     infer_params_defaults : Dict[ParamName, Any]
-        Dictionary of default values for inferred parameters
+        Dictionary of default values for inferable parameters
     time_varying : Set[ParamName]
         Set of parameter names that vary over time (have temporal dimension)
     """
@@ -67,9 +67,9 @@ class Model:
             Default/fixed value of the parameter. If time_varying=True, value should be an array
             where the first dimension represents time.
         param_type : str, {'fixed', 'infer'}
-            Whether this is a fixed parameter or an inferred parameter.
+            Whether this is a fixed parameter or an inferable parameter.
             - 'fixed': Parameter value is constant
-            - 'infer': Parameter will be inferred (value used as default)
+            - 'infer': Parameter is inferable (value used as default)
         time_varying : bool, default=False
             Whether this parameter varies over time (first dimension is time)
         transform : str, optional, {'log', 'logit'}
@@ -102,7 +102,7 @@ class Model:
         if transform is not None and transform not in _TRANSFORMS:
             raise ValueError(f"transform must be None or one of {list(_TRANSFORMS.keys())}, got '{transform}'")
 
-        # Handle transformed inferred parameters
+        # Handle transformed inferable parameters
         if param_type == 'infer' and transform is not None:
             spec = _TRANSFORMS[transform]
 
@@ -144,7 +144,7 @@ class Model:
                 self.time_varying.add(name)
 
         elif param_type == 'infer':
-            # Regular inferred parameter (no transform)
+            # Regular inferable parameter (no transform)
             self.infer_params_defaults[name] = value
             self.param_names.add(name)
             if time_varying:
@@ -157,13 +157,13 @@ class Model:
 
     def virtual_param(self, time_varying: bool = False):
         """
-        Decorator for defining virtual parameters computed from fixed and inferred params.
+        Decorator for defining virtual parameters computed from fixed and inferable params.
 
-        Virtual parameters are functions of both fixed and inferred parameters.
+        Virtual parameters are functions of both fixed and inferable parameters.
         They are computed on-the-fly during inference/simulation.
 
         Virtual parameters are resolved in the order they are defined. Each virtual
-        parameter can access all previously defined parameters (fixed, inferred, and
+        parameter can access all previously defined parameters (fixed, inferable, and
         previously resolved virtual parameters). Users must ensure virtual parameters
         are defined in logical order with all dependencies defined first.
 
@@ -210,7 +210,7 @@ class Model:
         """
         Get a JIT-compiled function that resolves all virtual parameters.
 
-        The returned function takes inferred parameters as input and returns
+        The returned function takes inferable parameters as input and returns
         a dictionary containing all computed virtual parameters.
 
         Returns
@@ -234,12 +234,12 @@ class Model:
 
         def resolve_virtual_params(infer_params: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
             """
-            Resolve all virtual parameters given inferred parameter values.
+            Resolve all virtual parameters given inferable parameter values.
 
             Parameters
             ----------
             infer_params : Dict[ParamName, Any]
-                Dictionary of inferred parameter values
+                Dictionary of inferable parameter values
 
             Returns
             -------
@@ -329,18 +329,18 @@ class Model:
         Returns
         -------
         param_names : Set[ParamName]
-            Set of all parameter names (fixed, inferred, and virtual)
+            Set of all parameter names (fixed, inferable, and virtual)
         """
         return self.param_names.copy()
 
     def get_infer_params_defaults(self) -> Dict[ParamName, Any]:
         """
-        Get a copy of the default inferred parameter values.
+        Get a copy of the default inferable parameter values.
 
         Returns
         -------
         defaults : Dict[ParamName, Any]
-            Dictionary of default values for inferred parameters
+            Dictionary of default values for inferable parameters
         """
         return self.infer_params_defaults.copy()
 
@@ -357,7 +357,7 @@ class Model:
 
     def untransform(self, samples: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
         """
-        Convert inferred parameters from unconstrained space to original space.
+        Convert inferable parameters from unconstrained space to original space.
 
         For each transformed parameter (e.g., log_beta, logit_p), applies the
         inverse transform (exp, sigmoid) and replaces the key with the original
@@ -411,7 +411,7 @@ class Model:
             tv_marker = " [TIME-VARYING]" if name in self.time_varying else ""
             lines.append(f"  {name}: {value}{tv_marker}")
 
-        lines.append(f"\nInferred Parameters ({len(self.infer_params_defaults)}):")
+        lines.append(f"\nInferable Parameters ({len(self.infer_params_defaults)}):")
         for name, value in self.infer_params_defaults.items():
             tv_marker = " [TIME-VARYING]" if name in self.time_varying else ""
             if name in self._transformed_params:

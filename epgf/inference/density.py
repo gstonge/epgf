@@ -6,7 +6,7 @@ optimized with JAX for efficient automatic differentiation and JIT compilation.
 
 Each factory takes a variate (ParamName) and distribution parameters. The variate
 must be defined in the model via add_param with param_type='infer'. Distribution
-parameters can either be ParamName and inferred as well (for hierarchical Bayesian
+parameters can either be ParamName and inferable as well (for hierarchical Bayesian
 modeling) or fixed values.
 
 Functions:
