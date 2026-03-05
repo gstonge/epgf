@@ -28,6 +28,7 @@
   inferred and must be defined as a model parameter; a prior (hyperprior) should be defined for the
   parameter
 - [x] Generalize Gaussian Process to vector parameters (not just time) to simplify definitions
+- [ ] More flexible observable definition API, to include contributions from multiple states
 
 ## Future improvements
 
