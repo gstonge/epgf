@@ -196,6 +196,36 @@ def _normal_loglikelihood_gradients(mean, cov, data):
     return cov_inv_v, grad_wrt_cov
 
 
+def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
+    """
+    Compute gradient vectors/matrices for lognormal log-likelihood.
+    Helper function that computes gradients w.r.t. target mean and covariance,
+    before any chain rule with model parameters.
+
+    Parameters
+    ----------
+    mean : array
+        Target mean vector
+    cov : array
+        Target covariance matrix
+    data : array
+        Observed data vector
+    translation : float, optional
+        Translation parameter defining support [translation, ∞). Default: -0.5
+
+    Returns
+    -------
+    grad_wrt_mean : array
+        Gradient w.r.t. mean vector, shape (n_obs,)
+    grad_wrt_cov : array
+        Gradient w.r.t. covariance matrix, shape (n_obs, n_obs)
+    """
+    grad_wrt_mean, grad_wrt_cov = jax.grad(
+        lognormal_loglikelihood, argnums=(0, 1)
+    )(mean, cov, data, translation)
+    return grad_wrt_mean, grad_wrt_cov
+
+
 def normal_loglikelihood(mean, cov, data):
     """
     Compute log-likelihood for multivariate normal distribution.
@@ -227,6 +257,9 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     """
     Compute analytical gradient of normal log-likelihood.
 
+    .. deprecated::
+        Use ``_normal_loglikelihood_gradients`` with reverse-mode AD instead.
+
     Parameters
     ----------
     mean : array
@@ -245,10 +278,16 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
+    warnings.warn(
+        "normal_grad_loglikelihood is deprecated. "
+        "LogLikelihood now uses reverse-mode AD through the cumulant functions.",
+        DeprecationWarning,
+        stacklevel=2
+    )
     grad_wrt_mean, grad_wrt_cov = _normal_loglikelihood_gradients(mean, cov, data)
 
     # Chain with parameter Jacobians
-    grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_wrt_mean, dm), dmean)
+    grad_mean_dict = jax.tree.map(lambda dm: jnp.einsum('i,i...->...', grad_wrt_mean, dm), dmean)
     # For covariance: contract over matrix dimensions, keep parameter dimensions
     grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_wrt_cov, dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
@@ -304,6 +343,9 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     """
     Compute analytical gradient of lognormal log-likelihood.
 
+    .. deprecated::
+        Use ``_lognormal_loglikelihood_gradients`` with reverse-mode AD instead.
+
     Parameters
     ----------
     mean : array
@@ -324,6 +366,12 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
+    warnings.warn(
+        "lognormal_grad_loglikelihood is deprecated. "
+        "LogLikelihood now uses reverse-mode AD through the cumulant functions.",
+        DeprecationWarning,
+        stacklevel=2
+    )
     # Use JAX autodiff to get gradients of log-space parameters w.r.t. mean and cov
     def get_log_space_params(mean, cov):
         params = extract_lognormal_params(mean, cov, translation)
@@ -347,7 +395,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     grad_target_cov = grad_mean_wrt_cov + grad_cov_wrt_cov
 
     # Chain with parameter Jacobians
-    grad_mean_dict = jax.tree.map(lambda dm: jnp.dot(grad_target_mean, dm), dmean)
+    grad_mean_dict = jax.tree.map(lambda dm: jnp.einsum('i,i...->...', grad_target_mean, dm), dmean)
     grad_cov_dict = jax.tree.map(lambda dc: jnp.einsum('ij,ij...->...', grad_target_cov, dc), dcov)
     gradient = jax.tree.map(lambda gm, gc: gm + gc, grad_mean_dict, grad_cov_dict)
 

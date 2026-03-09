@@ -177,12 +177,10 @@ class EpiModel(Model):
         if transition_prob not in self.param_names:
             raise ValueError(f"Parameter '{transition_prob}' not in model parameters")
 
+        @self.transition()
         def transition_func(x, params):
             p = params[transition_prob]
             x[source] = x[source] * (1 - p) + x["new_"+target] * x[target] * p
-
-        self.transition_processes.append(transition_func)
-        self._rebuild()
 
     def add_contagion(self, source: StateName, target: StateName, transmission_prob: ParamName,
                             contact_matrix: ParamName) -> None:
@@ -225,14 +223,11 @@ class EpiModel(Model):
         if contact_matrix not in self.param_names:
             raise ValueError(f"Parameter '{contact_matrix}' not in model parameters")
 
-
+        @self.contagion()
         def contagion_func(x, x_next, params):
             p = params[transmission_prob]
             C = params[contact_matrix]
             x[source] *= jnp.exp(p * C @ (x_next["new_"+target] * x_next[target] - 1))
-
-        self.contagion_processes.append(contagion_func)
-        self._rebuild()
 
 
     def add_mobility(self, source: StateName, mobility_matrix: ParamName) -> None:
@@ -262,12 +257,10 @@ class EpiModel(Model):
         if mobility_matrix not in self.param_names:
             raise ValueError(f"Parameter '{mobility_matrix}' not in model parameters")
 
+        @self.mobility()
         def mobility_func(x, params):
             M = params[mobility_matrix]
             x[source] = M @ x[source]
-
-        self.mobility_processes.append(mobility_func)
-        self._rebuild()
 
 
     def add_observable(self, state: StateName, t_obs: List[int], categories: Optional[Any] = None,
@@ -279,7 +272,7 @@ class EpiModel(Model):
         ----------
         state : StateName
             State name
-        t_obs : list of int
+        t_obs : array-like of int
             Time observation points
         categories : array-like, optional
             Category indices to observe. Default is all categories.
@@ -311,7 +304,7 @@ class EpiModel(Model):
             'categories': jnp.array(categories),
             'func': func
         })
-        self.T = max(self.T, int(jnp.max(t_obs))) # Update maximal time for recursive evaluation
+        self.T = max(self.T, int(max(t_obs))) # Update maximal time for recursive evaluation
         self._rebuild()
 
     def _get_observables_function(self) -> Callable:
@@ -430,8 +423,10 @@ class EpiModel(Model):
         states = self.states.copy()
         num_categories = self.num_categories
 
+        defaults = self.infer_params_defaults.copy()
+
         @jax.jit
-        def pgf(y, infer_params):
+        def pgf(y, infer_params=defaults):
             x = {state: jnp.ones(num_categories, dtype=y.dtype) for state in states}
             virtual_params = virtual_params_resolver(infer_params)
             params = fixed_params | infer_params | virtual_params
@@ -473,9 +468,10 @@ class EpiModel(Model):
             JIT-compiled function with signature cgf(y, infer_params) -> result
         """
         pgf = self.pgf
+        defaults = self.infer_params_defaults.copy()
 
         @jax.jit
-        def cgf(y, infer_params):
+        def cgf(y, infer_params=defaults):
             y_exp = jax.tree.map(jnp.exp, y)
 
             return jax.tree.map(jnp.log, pgf(y_exp, infer_params))
@@ -495,16 +491,16 @@ class EpiModel(Model):
 
         # Define mean, cov and derivative with respect to infer params
         y = jnp.zeros(len(self.observables))
+        defaults = self.infer_params_defaults.copy()
         mean_fn = jax.jit(jax.jacrev(self.cgf))
         cov_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf)))
         dmean_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf), argnums=1))
         dcov_fn = jax.jit(jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1))
 
-        self.mean = lambda infer_params: mean_fn(y, infer_params)
-        self.cov = lambda infer_params: cov_fn(y, infer_params)
-        self.dmean = lambda infer_params: dmean_fn(y, infer_params)
-        self.dcov = lambda infer_params: dcov_fn(y, infer_params)
-
+        self.mean = lambda infer_params=defaults: mean_fn(y, infer_params)
+        self.cov = lambda infer_params=defaults: cov_fn(y, infer_params)
+        self.dmean = lambda infer_params=defaults: dmean_fn(y, infer_params)
+        self.dcov = lambda infer_params=defaults: dcov_fn(y, infer_params)
 
 
     def initial_condition(self):
@@ -534,3 +530,88 @@ class EpiModel(Model):
             self._rebuild()
             return init_func
         return decorator
+
+
+    def set_initial_condition(self, cluster_size: ParamName, states: List[StateName],
+                              categories: Optional[Any] = None, state_weights: Optional[Any] = None,
+                              category_weights: Optional[Any] = None, dist: str = 'deterministic') -> None:
+        """
+        Set initial condition with individuals distributed across states and categories.
+
+        Parameters
+        ----------
+        cluster_size : ParamName
+            Parameter name for total expected number of individuals
+        states : list of StateName
+            States to seed (must be original states, not new_* states)
+        categories : array-like of int, optional
+            Category indices to seed. Default is all categories.
+        state_weights : array-like, optional
+            State weights (shape: len(states),). Normalized internally. Default is uniform.
+        category_weights : array-like, optional
+            Category weights (shape: len(categories),). Normalized internally. Default is uniform.
+        dist : str, optional
+            Distribution for cluster size: 'deterministic' (default) or 'poisson'.
+
+        Raises
+        ------
+        ValueError
+            If any state not in original states, cluster_size not defined, or invalid dist
+
+        Examples
+        --------
+        >>> model.set_initial_condition('initial_cases', ['latent', 'infectious'])
+        >>> # With Poisson-distributed initial cases
+        >>> model.set_initial_condition('initial_cases', ['latent'], dist='poisson')
+        """
+        # Validate states (original states only, not new_*)
+        original_states = self.states - self.new_states
+        for state in states:
+            if state not in original_states:
+                raise ValueError(f"State '{state}' not in original model states: {original_states}")
+
+        # Validate parameters
+        if cluster_size not in self.param_names:
+            raise ValueError(f"Parameter '{cluster_size}' not in model parameters")
+
+        # Validate dist
+        if dist not in ('deterministic', 'poisson'):
+            raise ValueError(f"dist must be 'deterministic' or 'poisson', got '{dist}'")
+
+        # Apply defaults
+        if categories is None:
+            categories = jnp.arange(self.num_categories)
+        else:
+            categories = jnp.array(categories)
+
+        num_states = len(states)
+        num_cats = len(categories)
+
+        if state_weights is None:
+            state_weights = jnp.ones(num_states) / num_states
+        else:
+            state_weights = jnp.array(state_weights)
+            state_weights = state_weights / jnp.sum(state_weights)
+
+        if category_weights is None:
+            category_weights = jnp.ones(num_cats) / num_cats
+        else:
+            category_weights = jnp.array(category_weights)
+            category_weights = category_weights / jnp.sum(category_weights)
+
+        # extend weights over both dimensions
+        sw = state_weights[:, None]
+        cw = category_weights[None, :]
+
+        def weighted_pgf_arg(x):
+            xstack = jnp.stack([x[state][categories] for state in states])
+            return jnp.sum(sw * cw * xstack)
+
+        if dist == 'poisson':
+            @self.initial_condition()
+            def init(x, params):
+                return jnp.exp(params[cluster_size] * (weighted_pgf_arg(x) - 1))
+        else:  # deterministic
+            @self.initial_condition()
+            def init(x, params):
+                return weighted_pgf_arg(x) ** params[cluster_size]
