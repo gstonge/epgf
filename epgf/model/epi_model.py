@@ -15,7 +15,9 @@ class EpiModel(Model):
     ----------
     states : set
         Set of compartmental state names. For each provided state, a corresponding
-        'new_<state>' is automatically created (e.g., 'infectious' -> 'new_infectious')
+        'new_<state>' is automatically created (e.g., 'infectious' -> 'new_infectious').
+        When mobility is first registered, 'imp_<state>' variables are also created for
+        each original state to track importation.
     num_categories : int
         Number of categories for individuals (e.g., number of age groups)
     T : int
@@ -46,9 +48,10 @@ class EpiModel(Model):
 
         Examples
         --------
-        >>> model = EpiModel(states=['latent', 'infectious', 'recovered'], T=100)
+        >>> model = EpiModel(states=['latent', 'infectious', 'recovered'], num_categories=1)
         >>> # model.states will contain: {'latent', 'infectious', 'recovered',
         >>> #                             'new_latent', 'new_infectious', 'new_recovered'}
+        >>> # After adding mobility: also 'imp_latent', 'imp_infectious', 'imp_recovered'
         """
         super().__init__()
 
@@ -57,6 +60,8 @@ class EpiModel(Model):
         # Automatically create new_<state> for each state
         self.new_states = {f'new_{state}' for state in states}
         self.states.update(self.new_states)
+        # imp_<state> variables are created on first mobility registration
+        self.imp_states = set()
 
         self.T = 1 #default
         self.transition_processes = []
@@ -127,6 +132,10 @@ class EpiModel(Model):
         where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values. The function modifies x in place.
 
+        On the first call, 'imp_<state>' variables are automatically created for all
+        original states. These track importation and are reset to ones each step,
+        analogous to 'new_<state>' variables.
+
         Returns
         -------
         decorator : callable
@@ -137,9 +146,14 @@ class EpiModel(Model):
         >>> @model.mobility()
         >>> def mobility_infectious(x, params):
         >>>     M = params['mobility_matrix']
-        >>>     x['infectious'] = M @ x['infectious']
+        >>>     x['infectious'] = M @ (x['imp_infectious'] * x['infectious'])
         """
         def decorator(mobility_func: Callable) -> Callable:
+            # On first mobility registration, create imp_<state> for all original states
+            if not self.imp_states:
+                original_states = self.states - self.new_states
+                self.imp_states = {f'imp_{state}' for state in original_states}
+                self.states.update(self.imp_states)
             self.mobility_processes.append(mobility_func)
             self._rebuild()
             return mobility_func
@@ -233,8 +247,8 @@ class EpiModel(Model):
     def add_mobility(self, source: StateName, mobility_matrix: ParamName) -> None:
         """
         Add mobility process for individuals of source state.
-        Creates a mobility function that changes the category of individuals, determined by
-        the mobility matrix.
+        Creates a mobility function that redistributes individuals across categories:
+            x[source] = M @ (x['imp_<source>'] * x[source])
 
         Parameters
         ----------
@@ -260,7 +274,7 @@ class EpiModel(Model):
         @self.mobility()
         def mobility_func(x, params):
             M = params[mobility_matrix]
-            x[source] = M @ x[source]
+            x[source] = M @ (x["imp_"+source] * x[source])
 
 
     def add_observable(self, state: StateName, t_obs: List[int], categories: Optional[Any] = None,
@@ -383,6 +397,7 @@ class EpiModel(Model):
         mobility_processes = self.mobility_processes.copy()
 
         new_states = self.new_states.copy()
+        imp_states = self.imp_states.copy()
         num_categories = self.num_categories
 
         def step(x, params):
@@ -394,11 +409,13 @@ class EpiModel(Model):
             for mobility_func in mobility_processes:
                 mobility_func(x, params)
 
-            #new states are reset at the end of a day
+            #new and imp states are reset at the end of a day
             sample_array = x[next(iter(x))]
             reset = jnp.ones(num_categories, dtype=sample_array.dtype)
             for new_state in new_states:
                 x[new_state] = reset
+            for imp_state in imp_states:
+                x[imp_state] = reset
             return x
 
         return step
@@ -564,8 +581,8 @@ class EpiModel(Model):
         >>> # With Poisson-distributed initial cases
         >>> model.set_initial_condition('initial_cases', ['latent'], dist='poisson')
         """
-        # Validate states (original states only, not new_*)
-        original_states = self.states - self.new_states
+        # Validate states (original states only, not new_* or imp_*)
+        original_states = self.states - self.new_states - self.imp_states
         for state in states:
             if state not in original_states:
                 raise ValueError(f"State '{state}' not in original model states: {original_states}")
