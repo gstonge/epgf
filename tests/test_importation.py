@@ -4,29 +4,29 @@ Tests for importation tracking via imp_<state> variables.
 Tests verify:
 1. imp_<state> variables are created only when mobility is first registered
 2. The imp_<state> observable with default identity func correctly tracks
-   infectious individuals at their destination after mobility
+   infectious individuals IMPORTED (off-diagonal) at their destination after mobility
 
 Physical setup (TestImportationCumulants):
   Two populations (city A = cat 0, city B = cat 1).
   n Poisson-distributed seeds in city A at t=0.
   Bidirectional mobility M = [[1-m, m],[m, 1-m]] at t=1.
   Two imp_infectious observables (one per category, identity func):
-    each tracks infectious individuals that LAND in that category after mobility.
+    each tracks infectious individuals IMPORTED to that category after mobility.
 
   Backward PGF trace (T=1):
     x["imp_infectious"] = [y[0], y[1]]          (obs applied at t=1)
-    x["infectious"] = M @ [y[0], y[1]]
-                    = [(1-m)·y[0] + m·y[1], m·y[0] + (1-m)·y[1]]
-    pgf(z) = exp(n·((1-m)·z[0] + m·z[1] − 1))
-    cgf(y) = n·((1-m)·exp(y[0]) + m·exp(y[1]) − 1)
+    x["infectious"][i] = M_ii·1 + sum_{j≠i} M_ij·y[j]·1
+    x["infectious"] = [(1-m) + m·y[1], (1-m) + m·y[0]]
+    pgf(z) = exp(n·m·(z[1] − 1))
+    cgf(y) = n·m·(exp(y[1]) − 1)
 
-  Mean:  [n·(1-m),  n·m]
-  Var:   [n·(1-m),  n·m]
-  Cov:   0  (Poisson seeds split independently)
+  Mean:  [0,  n·m]
+  Var:   [0,  n·m]
+  Cov:   0
 
   With imperfect detection q (func = lambda y, params: (1-q) + q*y):
-    cgf(y) = n·q·((1-m)·exp(y[0]) + m·exp(y[1]) − 1)
-    Mean:  [n·q·(1-m),  n·q·m]
+    cgf(y) = n·m·q·(exp(y[1]) − 1)
+    Mean:  [0,  n·q·m]
 """
 import pytest
 import jax.numpy as jnp
@@ -91,8 +91,9 @@ class TestImportationCumulants:
     """Identity-func observables on imp_infectious recover expected mean and covariance."""
 
     def test_mean_city_a(self, two_city_model):
+        """No imports to city A (no seeds in city B)."""
         model, n, m = two_city_model
-        assert jnp.allclose(model.mean()[0], n * (1 - m), rtol=1e-4)
+        assert jnp.allclose(model.mean()[0], 0., atol=1e-5)
 
     def test_mean_city_b(self, two_city_model):
         model, n, m = two_city_model
@@ -100,7 +101,7 @@ class TestImportationCumulants:
 
     def test_variance_city_a(self, two_city_model):
         model, n, m = two_city_model
-        assert jnp.allclose(model.cov()[0, 0], n * (1 - m), rtol=1e-4)
+        assert jnp.allclose(model.cov()[0, 0], 0., atol=1e-5)
 
     def test_variance_city_b(self, two_city_model):
         model, n, m = two_city_model
@@ -134,5 +135,5 @@ class TestImportationDetection:
         def init(x, params):
             return jnp.exp(params['n'] * (x['infectious'][0] - 1))
 
-        assert jnp.allclose(model.mean()[0], n * q * (1 - m), rtol=1e-4)
+        assert jnp.allclose(model.mean()[0], 0., atol=1e-5)
         assert jnp.allclose(model.mean()[1], n * q * m, rtol=1e-4)
