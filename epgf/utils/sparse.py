@@ -2,6 +2,29 @@ import jax.numpy as jnp
 from jax.experimental import sparse
 
 
+def diagonal(M):
+    """
+    Extract the diagonal of a square matrix as a 1-D vector.
+
+    Parameters
+    ----------
+    M : jnp.ndarray or BCOO
+        Square matrix of shape (N, N)
+
+    Returns
+    -------
+    jnp.ndarray
+        Diagonal entries, shape (N,)
+    """
+    if isinstance(M, sparse.BCOO):
+        rows, cols = M.indices[:, 0], M.indices[:, 1]
+        is_diag = (rows == cols)
+        vec = jnp.zeros(M.shape[0], dtype=M.data.dtype)
+        return vec.at[rows].add(jnp.where(is_diag, M.data, 0.))
+    else:
+        return jnp.diag(M)
+
+
 def stack_bcoo(*arrays):
     """
     Stack multiple sparse BCOO arrays along a new batch dimension.

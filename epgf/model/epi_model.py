@@ -146,7 +146,8 @@ class EpiModel(Model):
         >>> @model.mobility()
         >>> def mobility_infectious(x, params):
         >>>     M = params['mobility_matrix']
-        >>>     x['infectious'] = M @ (x['imp_infectious'] * x['infectious'])
+        >>>     imp = x['imp_infectious']
+        >>>     x['infectious'] = M @ (imp * x['infectious']) - diagonal(M) * (imp - 1) * x['infectious']
         """
         def decorator(mobility_func: Callable) -> Callable:
             # On first mobility registration, create imp_<state> for all original states
@@ -248,7 +249,7 @@ class EpiModel(Model):
         """
         Add mobility process for individuals of source state.
         Creates a mobility function that redistributes individuals across categories:
-            x[source] = M @ (x['imp_<source>'] * x[source])
+            x[source] = M @ (imp * x[source]) - diag(M) * (imp - 1) * x[source]
 
         Parameters
         ----------
@@ -273,8 +274,10 @@ class EpiModel(Model):
 
         @self.mobility()
         def mobility_func(x, params):
+            from epgf.utils.sparse import diagonal
             M = params[mobility_matrix]
-            x[source] = M @ (x["imp_"+source] * x[source])
+            imp = x["imp_"+source]
+            x[source] = M @ (imp * x[source]) - diagonal(M) * (imp - 1) * x[source]
 
 
     def add_observable(self, state: StateName, t_obs: List[int], categories: Optional[Any] = None,

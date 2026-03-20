@@ -2,6 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Workflow
+
+**Always ask before editing files.** Present your proposed approach and wait for explicit approval before making any code changes. This applies to all file modifications — implementation, tests, docstrings, config, etc.
+
 ## Project Overview
 
 **ePGF** is a Python framework for epidemic modeling and Bayesian inference using probability generating functions (PGF). It enables building probabilistic compartmental epidemic models and inferring parameters from epidemiological data via MCMC or MAP estimation.
