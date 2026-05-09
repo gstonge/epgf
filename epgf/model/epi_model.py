@@ -1,6 +1,7 @@
 import jax
 import jax.numpy as jnp
 from .base import Model, ParamName
+from epgf.utils.sparse import diagonal
 from typing import List, Set, Optional, Any, Callable, TypeAlias
 
 # Type alias for clarity
@@ -274,7 +275,6 @@ class EpiModel(Model):
 
         @self.mobility()
         def mobility_func(x, params):
-            from epgf.utils.sparse import diagonal
             M = params[mobility_matrix]
             imp = x["imp_"+source]
             x[source] = M @ (imp * x[source]) - diagonal(M) * (imp - 1) * x[source]
