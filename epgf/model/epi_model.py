@@ -324,6 +324,24 @@ class EpiModel(Model):
         self.T = max(self.T, int(max(t_obs))) # Update maximal time for recursive evaluation
         self._rebuild()
 
+    def clear_observables(self) -> None:
+        """
+        Remove all observables previously added via add_observable.
+
+        Resets the model's observables list and the implied time horizon
+        (`self.T`) to its default. All other model components (parameters,
+        transitions, contagions, mobility, initial condition) are preserved.
+
+        Examples
+        --------
+        >>> model.add_observable('new_infectious', [1, 2, 3])
+        >>> model.clear_observables()
+        >>> model.add_observable('new_infectious', [10, 20])  # start fresh
+        """
+        self.observables = []
+        self.T = 1
+        self._rebuild()
+
     def _get_observables_function(self) -> Callable:
         """
         Get a JIT-compiled function that computes observables.
