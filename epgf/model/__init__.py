@@ -9,7 +9,4 @@ from .surrogate import (
     lognormal_quantile,
     normal_conditional_cumulants,
     lognormal_conditional_cumulants,
-    # Deprecated aliases
-    sample_normal,
-    sample_lognormal,
 )
