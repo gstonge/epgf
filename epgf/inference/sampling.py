@@ -37,7 +37,7 @@ def hmc_sampling(logposterior, infer_params_init, warmup_steps=100, num_samples=
             - samples (pytree): Posterior samples in stacked format
             - infos (pytree): Diagnostic information from each sampling step in stacked format
     """
-    rng_key = jax.random.PRNGKey(seed)
+    rng_key = jax.random.key(seed)
     warmup_key, rng_key = jax.random.split(rng_key, 2)
     sample_keys = jax.random.split(rng_key, num_samples)
 

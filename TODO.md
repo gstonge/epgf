@@ -29,6 +29,7 @@
   parameter
 - [x] Generalize Gaussian Process to vector parameters (not just time) to simplify definitions
 - [ ] More flexible observable definition API, to include contributions from multiple states
+- [ ] Non-stationary Gaussian Process: magnitude/length scale allowed to vary in time
 
 ## Future improvements
 

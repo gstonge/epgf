@@ -79,7 +79,7 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
     return result
 
 
-def lognormal_sample(mean, cov, seed, num_samples, translation=-0.5):
+def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
     """
     Sample from a translated multivariate lognormal distribution.
 
@@ -93,8 +93,8 @@ def lognormal_sample(mean, cov, seed, num_samples, translation=-0.5):
         Target mean vector (shape: (dim,))
     cov : array
         Target covariance matrix (shape: (dim, dim))
-    seed : int
-        Seed for random number generator
+    key : jax.Array
+        PRNG key (e.g., from jax.random.key or jax.random.split)
     num_samples : int
         Number of samples to generate
     translation : float, optional
@@ -115,7 +115,7 @@ def lognormal_sample(mean, cov, seed, num_samples, translation=-0.5):
     --------
     >>> mean = model.mean(infer_params)
     >>> cov = model.cov(infer_params)
-    >>> samples = sample_lognormal(mean, cov, seed=42, num_samples=1000)
+    >>> samples = lognormal_sample(mean, cov, jax.random.key(42), num_samples=1000)
     """
     # Extract underlying normal distribution parameters via moment matching
     params = extract_lognormal_params(mean, cov, translation)
@@ -123,7 +123,6 @@ def lognormal_sample(mean, cov, seed, num_samples, translation=-0.5):
     sigma = params['log_space_cov']
 
     # Sample from underlying normal distribution
-    key = random.PRNGKey(seed)
     normal_samples = random.multivariate_normal(key, mu, sigma, shape=(num_samples,))
 
     # Transform to lognormal: Y = exp(X) + translation
@@ -132,7 +131,7 @@ def lognormal_sample(mean, cov, seed, num_samples, translation=-0.5):
     return lognormal_samples
 
 
-def normal_sample(mean, cov, seed, num_samples):
+def normal_sample(mean, cov, key, num_samples):
     """
     Sample from a multivariate normal distribution.
 
@@ -142,8 +141,8 @@ def normal_sample(mean, cov, seed, num_samples):
         Mean vector (shape: (dim,))
     cov : array
         Covariance matrix (shape: (dim, dim))
-    seed : int
-        Seed for random number generator
+    key : jax.Array
+        PRNG key (e.g., from jax.random.key or jax.random.split)
     num_samples : int
         Number of samples to generate
 
@@ -157,9 +156,8 @@ def normal_sample(mean, cov, seed, num_samples):
     --------
     >>> mean = model.mean(infer_params)
     >>> cov = model.cov(infer_params)
-    >>> samples = sample_normal(mean, cov, seed=42, num_samples=1000)
+    >>> samples = normal_sample(mean, cov, jax.random.key(42), num_samples=1000)
     """
-    key = random.PRNGKey(seed)
     samples = random.multivariate_normal(key, mean, cov, shape=(num_samples,))
     return samples
 
@@ -592,27 +590,3 @@ def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
     cond_cov = scaling_factor * jnp.expm1(cond_log_space_cov)
 
     return cond_mean, cond_cov
-
-
-#===========================
-# Deprecated aliases
-#===========================
-
-def sample_normal(mean, cov, seed, num_samples):
-    """Deprecated: Use normal_sample instead."""
-    warnings.warn(
-        "sample_normal is deprecated, use normal_sample instead",
-        DeprecationWarning,
-        stacklevel=2
-    )
-    return normal_sample(mean, cov, seed, num_samples)
-
-
-def sample_lognormal(mean, cov, seed, num_samples, translation=-0.5):
-    """Deprecated: Use lognormal_sample instead."""
-    warnings.warn(
-        "sample_lognormal is deprecated, use lognormal_sample instead",
-        DeprecationWarning,
-        stacklevel=2
-    )
-    return lognormal_sample(mean, cov, seed, num_samples, translation)
