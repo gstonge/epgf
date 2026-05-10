@@ -180,16 +180,16 @@ class TestSampling:
     def test_sample_with_key_normal(self, simple_model):
         predict = Predict(simple_model, surrogate='normal')
         infer_params = simple_model.get_infer_params_defaults()
-        key = jax.random.PRNGKey(42)
+        key = jax.random.key(42)
         samples = predict.sample(num_samples=10, key=key, infer_params=infer_params)
         assert samples.shape == (10, 2)
 
     def test_seed_and_key_equivalent_normal(self, simple_model):
-        """Same int seed and PRNGKey(seed) must produce identical samples."""
+        """Same int seed and key(seed) must produce identical samples."""
         predict = Predict(simple_model, surrogate='normal')
         infer_params = simple_model.get_infer_params_defaults()
         s1 = predict.sample(num_samples=5, seed=7, infer_params=infer_params)
-        s2 = predict.sample(num_samples=5, key=jax.random.PRNGKey(7),
+        s2 = predict.sample(num_samples=5, key=jax.random.key(7),
                             infer_params=infer_params)
         assert jnp.array_equal(s1, s2)
 
@@ -198,7 +198,7 @@ class TestSampling:
                           surrogate_kwargs={'translation': -0.5})
         infer_params = simple_model.get_infer_params_defaults()
         s1 = predict.sample(num_samples=5, seed=3, infer_params=infer_params)
-        s2 = predict.sample(num_samples=5, key=jax.random.PRNGKey(3),
+        s2 = predict.sample(num_samples=5, key=jax.random.key(3),
                             infer_params=infer_params)
         assert jnp.array_equal(s1, s2)
 
@@ -206,7 +206,7 @@ class TestSampling:
         """Independent split keys must yield different samples."""
         predict = Predict(simple_model, surrogate='normal')
         infer_params = simple_model.get_infer_params_defaults()
-        k1, k2 = jax.random.split(jax.random.PRNGKey(0))
+        k1, k2 = jax.random.split(jax.random.key(0))
         s1 = predict.sample(num_samples=5, key=k1, infer_params=infer_params)
         s2 = predict.sample(num_samples=5, key=k2, infer_params=infer_params)
         assert not jnp.allclose(s1, s2)
@@ -227,7 +227,16 @@ class TestSampling:
     def test_sample_rejects_both_seed_and_key(self, simple_model):
         predict = Predict(simple_model, surrogate='normal')
         with pytest.raises(ValueError, match="exactly one"):
-            predict.sample(num_samples=10, seed=1, key=jax.random.PRNGKey(1))
+            predict.sample(num_samples=10, seed=1, key=jax.random.key(1))
+
+    def test_legacy_PRNGKey_still_accepted(self, simple_model):
+        """Legacy jax.random.PRNGKey-based keys remain valid input."""
+        predict = Predict(simple_model, surrogate='normal')
+        infer_params = simple_model.get_infer_params_defaults()
+        legacy_key = jax.random.PRNGKey(11)
+        samples = predict.sample(num_samples=5, key=legacy_key,
+                                 infer_params=infer_params)
+        assert samples.shape == (5, 2)
 
 
 class TestVmapCompatibility:
