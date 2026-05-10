@@ -145,7 +145,7 @@ class Predict:
         seed : int, optional
             Seed for random number generator. Mutually exclusive with `key`.
         key : jax.Array, optional
-            PRNG key (e.g., from jax.random.PRNGKey or jax.random.split).
+            PRNG key (e.g., from jax.random.key or jax.random.split).
             Mutually exclusive with `seed`.
         infer_params : dict, optional
             Inferable parameter values. If None, uses model defaults
@@ -164,7 +164,7 @@ class Predict:
         >>> samples = predict.sample(num_samples=1000, seed=42)
         >>> # Using an explicit JAX PRNG key (e.g., for chained keys)
         >>> import jax
-        >>> key = jax.random.PRNGKey(0)
+        >>> key = jax.random.key(0)
         >>> k1, k2 = jax.random.split(key)
         >>> samples = predict.sample(num_samples=1000, key=k1)
         >>> # Conditional samples given first 5 observations
@@ -173,7 +173,7 @@ class Predict:
         if (seed is None) == (key is None):
             raise ValueError("Provide exactly one of `seed` or `key`.")
         if seed is not None:
-            key = jax.random.PRNGKey(seed)
+            key = jax.random.key(seed)
 
         mean, cov = self.conditional_cumulants(infer_params, data)
         return self.sample_fn(mean, cov, key, num_samples)

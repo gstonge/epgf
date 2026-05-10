@@ -94,7 +94,7 @@ def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
     cov : array
         Target covariance matrix (shape: (dim, dim))
     key : jax.Array
-        PRNG key (e.g., from jax.random.PRNGKey or jax.random.split)
+        PRNG key (e.g., from jax.random.key or jax.random.split)
     num_samples : int
         Number of samples to generate
     translation : float, optional
@@ -115,7 +115,7 @@ def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
     --------
     >>> mean = model.mean(infer_params)
     >>> cov = model.cov(infer_params)
-    >>> samples = lognormal_sample(mean, cov, jax.random.PRNGKey(42), num_samples=1000)
+    >>> samples = lognormal_sample(mean, cov, jax.random.key(42), num_samples=1000)
     """
     # Extract underlying normal distribution parameters via moment matching
     params = extract_lognormal_params(mean, cov, translation)
@@ -142,7 +142,7 @@ def normal_sample(mean, cov, key, num_samples):
     cov : array
         Covariance matrix (shape: (dim, dim))
     key : jax.Array
-        PRNG key (e.g., from jax.random.PRNGKey or jax.random.split)
+        PRNG key (e.g., from jax.random.key or jax.random.split)
     num_samples : int
         Number of samples to generate
 
@@ -156,7 +156,7 @@ def normal_sample(mean, cov, key, num_samples):
     --------
     >>> mean = model.mean(infer_params)
     >>> cov = model.cov(infer_params)
-    >>> samples = normal_sample(mean, cov, jax.random.PRNGKey(42), num_samples=1000)
+    >>> samples = normal_sample(mean, cov, jax.random.key(42), num_samples=1000)
     """
     samples = random.multivariate_normal(key, mean, cov, shape=(num_samples,))
     return samples
