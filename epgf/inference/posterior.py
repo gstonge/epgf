@@ -13,7 +13,7 @@ import jax
 import jax.numpy as jnp
 
 
-def LogPosterior(data, loglikelihood, *logdensities, model=None):
+def LogPosterior(data, loglikelihood, *logdensities, model=None, data_transform=None):
     """
     Create a log-posterior function.
 
@@ -34,6 +34,13 @@ def LogPosterior(data, loglikelihood, *logdensities, model=None):
         If provided, resolves virtual parameters and includes fixed parameters
         before passing to log-densities. Required when log-densities reference
         virtual parameters (e.g., log-transformed parameters).
+    data_transform : callable, optional
+        Optional callable with signature ``data_transform(params, data) -> data_eff``
+        that produces the effective data passed to the likelihood. ``params`` is
+        the merged dict (fixed | infer_params | virtual) when ``model`` is provided,
+        otherwise it is ``infer_params``. Useful when some inferable parameters
+        should be spliced into the data slot of the likelihood (joint inference
+        over parameters and latent "data-like" variables).
 
     Returns
     -------
@@ -66,12 +73,13 @@ def LogPosterior(data, loglikelihood, *logdensities, model=None):
         virtual_params_resolver = model.virtual_params_resolver
 
     def logposterior(infer_params):
-        ll = loglikelihood(infer_params, data)
+        if model is not None:
+            params = fixed_params | infer_params | virtual_params_resolver(infer_params)
+        else:
+            params = infer_params
+        data_eff = data_transform(params, data) if data_transform is not None else data
+        ll = loglikelihood(infer_params, data_eff)
         if logdensities:
-            if model is not None:
-                params = fixed_params | infer_params | virtual_params_resolver(infer_params)
-            else:
-                params = infer_params
             lp = jnp.sum(jnp.array([logdensity(params) for logdensity in logdensities]))
         else:
             lp = 0.0
