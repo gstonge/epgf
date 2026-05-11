@@ -68,7 +68,7 @@ def LogLikelihood(model, surrogate='normal', surrogate_kwargs=None):
 
     def loglikelihood_bwd(aux, g):
         infer_params, mean, cov, data = aux
-        dl_dmean, dl_dcov = surrogate_grad_fn(mean, cov, data)
+        dl_dmean, dl_dcov, dl_ddata = surrogate_grad_fn(mean, cov, data)
 
         def scalar_objective(theta):
             m = mean_fn(theta)
@@ -76,7 +76,7 @@ def LogLikelihood(model, surrogate='normal', surrogate_kwargs=None):
             return jnp.dot(dl_dmean, m) + jnp.sum(dl_dcov * c)
 
         grad_params = jax.grad(scalar_objective)(infer_params)
-        return (jax.tree.map(lambda x: g * x, grad_params), None)
+        return (jax.tree.map(lambda x: g * x, grad_params), g * dl_ddata)
 
     loglikelihood.defvjp(loglikelihood_fwd, loglikelihood_bwd)
 

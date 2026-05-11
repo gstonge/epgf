@@ -169,7 +169,7 @@ def normal_sample(mean, cov, key, num_samples):
 def _normal_loglikelihood_gradients(mean, cov, data):
     """
     Compute gradient vectors/matrices for multivariate normal log-likelihood.
-    Helper function that computes gradients w.r.t. mean and covariance.
+    Helper function that computes gradients w.r.t. mean, covariance, and data.
 
     Parameters
     ----------
@@ -186,19 +186,22 @@ def _normal_loglikelihood_gradients(mean, cov, data):
         Gradient w.r.t. mean vector (cov_inv @ (data - mean))
     grad_wrt_cov : array
         Gradient w.r.t. covariance matrix
+    grad_wrt_data : array
+        Gradient w.r.t. data vector (-cov_inv @ (data - mean))
     """
     cov_inv = jnp.linalg.inv(cov)
     v = data - mean
     cov_inv_v = cov_inv @ v
     grad_wrt_cov = -0.5 * cov_inv + 0.5 * (cov_inv @ jnp.outer(v, v) @ cov_inv)
-    return cov_inv_v, grad_wrt_cov
+    grad_wrt_data = -cov_inv_v
+    return cov_inv_v, grad_wrt_cov, grad_wrt_data
 
 
 def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
     """
     Compute gradient vectors/matrices for lognormal log-likelihood.
-    Helper function that computes gradients w.r.t. target mean and covariance,
-    before any chain rule with model parameters.
+    Helper function that computes gradients w.r.t. target mean, covariance,
+    and data, before any chain rule with model parameters.
 
     Parameters
     ----------
@@ -217,11 +220,13 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
         Gradient w.r.t. mean vector, shape (n_obs,)
     grad_wrt_cov : array
         Gradient w.r.t. covariance matrix, shape (n_obs, n_obs)
+    grad_wrt_data : array
+        Gradient w.r.t. data vector, shape (n_obs,)
     """
-    grad_wrt_mean, grad_wrt_cov = jax.grad(
-        lognormal_loglikelihood, argnums=(0, 1)
+    grad_wrt_mean, grad_wrt_cov, grad_wrt_data = jax.grad(
+        lognormal_loglikelihood, argnums=(0, 1, 2)
     )(mean, cov, data, translation)
-    return grad_wrt_mean, grad_wrt_cov
+    return grad_wrt_mean, grad_wrt_cov, grad_wrt_data
 
 
 def normal_loglikelihood(mean, cov, data):
@@ -282,7 +287,7 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
         DeprecationWarning,
         stacklevel=2
     )
-    grad_wrt_mean, grad_wrt_cov = _normal_loglikelihood_gradients(mean, cov, data)
+    grad_wrt_mean, grad_wrt_cov, _ = _normal_loglikelihood_gradients(mean, cov, data)
 
     # Chain with parameter Jacobians
     grad_mean_dict = jax.tree.map(lambda dm: jnp.einsum('i,i...->...', grad_wrt_mean, dm), dmean)
@@ -379,7 +384,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
 
     # Compute gradients of log-likelihood w.r.t. log-space parameters
     transformed_data = jnp.log(data - translation)
-    grad_wrt_log_mean, grad_wrt_log_cov = _normal_loglikelihood_gradients(
+    grad_wrt_log_mean, grad_wrt_log_cov, _ = _normal_loglikelihood_gradients(
         log_space_mean, log_space_cov, transformed_data
     )
 
