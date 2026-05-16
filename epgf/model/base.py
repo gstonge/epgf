@@ -5,30 +5,6 @@ from typing import Dict, Any, Callable, Set, Optional, TypeAlias
 # Type aliases for clarity
 ParamName: TypeAlias = str
 
-
-class MergedParams(dict):
-    """Marker dict subclass: instances are already-resolved
-    ``fixed | infer | virtual``. Hot-path consumers (e.g. ``pgf``) check
-    ``isinstance(MergedParams)`` and skip their own virtual-resolver +
-    dict-union, since the work has already been done upstream (typically
-    by ``LogPosterior``).
-    """
-    pass
-
-
-def _merged_params_flatten(d):
-    keys = sorted(d.keys())
-    return [d[k] for k in keys], keys
-
-
-def _merged_params_unflatten(keys, values):
-    return MergedParams(zip(keys, values))
-
-
-jax.tree_util.register_pytree_node(
-    MergedParams, _merged_params_flatten, _merged_params_unflatten,
-)
-
 # Supported transforms: maps transform name to (forward_fn, inverse_fn, validator, inverse_label)
 _TRANSFORMS = {
     'log': {

@@ -1,6 +1,6 @@
 import jax
 import jax.numpy as jnp
-from .base import Model, ParamName, MergedParams
+from .base import Model, ParamName
 from epgf.utils.sparse import diagonal
 from typing import List, Set, Optional, Any, Callable, TypeAlias
 
@@ -466,13 +466,8 @@ class EpiModel(Model):
         @jax.jit
         def pgf(y, infer_params=defaults):
             x = {state: jnp.ones(num_categories, dtype=y.dtype) for state in states}
-            if isinstance(infer_params, MergedParams):
-                # Caller (typically LogPosterior) already merged fixed + infer
-                # + virtual — skip the redundant resolve.
-                params = infer_params
-            else:
-                virtual_params = virtual_params_resolver(infer_params)
-                params = fixed_params | infer_params | virtual_params
+            virtual_params = virtual_params_resolver(infer_params)
+            params = fixed_params | infer_params | virtual_params
 
             obs = observables_function(y, params)
 

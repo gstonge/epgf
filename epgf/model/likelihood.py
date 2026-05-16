@@ -46,13 +46,16 @@ def LogLikelihood(model, variate, surrogate='normal', surrogate_kwargs=None):
 
     mean_fn = model.mean
     cov_fn = model.cov
+    infer_keys = tuple(model.infer_params_defaults)
     variate_is_param = isinstance(variate, ParamName)
 
     def loglikelihood(params):
-        # LogPosterior wraps the merged dict in MergedParams, so pgf inside
-        # mean/cov detects that and skips its own virtual resolver.
-        mean = mean_fn(params)
-        cov = cov_fn(params)
+        # Pass infer-only to mean/cov so their internal virtual resolver
+        # doesn't re-evaluate virtuals against an input dict that already
+        # contains them (matters when there are array-valued virtuals).
+        infer = {k: params[k] for k in infer_keys}
+        mean = mean_fn(infer)
+        cov = cov_fn(infer)
         d = params[variate] if variate_is_param else variate
         return ll_fn(mean, cov, d, **surrogate_kwargs)
 
