@@ -188,7 +188,7 @@ def jaxpr_size(fn, args):
     return len(str(jax.make_jaxpr(fn)(*args)))
 
 
-def time_hmc(logpost, infer_init, n_warmup=200, n_samples=500, n_runs=3):
+def time_hmc(logpost, infer_init, n_warmup=200, n_samples=500, n_runs=10):
     """End-to-end HMC wall time including warmup."""
     times = []
     for run_idx in range(n_runs):
