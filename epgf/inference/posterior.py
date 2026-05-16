@@ -13,6 +13,8 @@ Functions:
 import jax
 import jax.numpy as jnp
 
+from ..model.base import MergedParams
+
 
 def LogPosterior(model, *logdensities):
     """
@@ -58,7 +60,9 @@ def LogPosterior(model, *logdensities):
     virtual_params_resolver = model.virtual_params_resolver
 
     def logposterior(infer_params):
-        params = fixed_params | infer_params | virtual_params_resolver(infer_params)
+        params = MergedParams(
+            fixed_params | infer_params | virtual_params_resolver(infer_params)
+        )
         return jnp.sum(jnp.array([f(params) for f in logdensities]))
 
     return jax.jit(logposterior)
