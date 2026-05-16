@@ -55,8 +55,8 @@ def small_model():
     model.add_observable('new_infectious', jnp.array([2]))
 
     data = jnp.array([1.5, 2.5])
-    loglik = epgf.LogLikelihood(model, surrogate='normal')
-    logpost = epgf.LogPosterior(model, data, loglik)
+    loglik = epgf.LogLikelihood(model, variate=data, surrogate='normal')
+    logpost = epgf.LogPosterior(model, loglik)
     return model, logpost, data
 
 
@@ -86,17 +86,73 @@ def medium_model():
                            surrogate_kwargs={'translation': -0.5})
     data = jnp.round(predict.sample(seed=53, num_samples=1)[0])
 
-    loglik = epgf.LogLikelihood(model, surrogate='lognormal',
+    loglik = epgf.LogLikelihood(model, variate=data, surrogate='lognormal',
                                 surrogate_kwargs={'translation': -0.5})
     d1 = epgf.NormalLogDensity('logit_transmission_prob',
                                mean=jnp.log(0.025 / 0.975), std=1.0)
     d2 = epgf.LogGammaLogDensity('log_initial_cluster_size',
                                  shape=2.0, scale=5.0)
-    logpost = epgf.LogPosterior(model, data, loglik, d1, d2)
+    logpost = epgf.LogPosterior(model, loglik, d1, d2)
     return model, logpost, data
 
 
-BUILDERS = {'small': small_model, 'medium': medium_model}
+def large_model():
+    """SLIR with daily-resolution time-varying transmission and Matern GP prior.
+
+    70 inferable parameters (one per day after the log transform) feed a
+    time-varying transmission rate. The likelihood aggregates daily incidence
+    into 10 weekly observables. A Matern 3/2 GP density over the full
+    log-transmission series exercises a 70x70 Cholesky-solve per call. This
+    stress-tests the virtual resolver (auto-virtual from the log transform),
+    the time-slicer, and a non-trivial density.
+    """
+    num_days = 70
+    num_weeks = num_days // 7
+
+    model = epgf.EpiModel(states=['latent', 'infectious', 'recovered'], num_categories=1)
+    model.add_param('progress_prob', 0.2, param_type='fixed')
+    model.add_param('recovery_prob', 0.3, param_type='fixed')
+    model.add_param('transmission_scale', jnp.array([0.5] * 35 + [0.3] * 35),
+                    param_type='infer', time_varying=True, transform='log')
+    model.add_param('contact_matrix', jnp.array([[1.]]), param_type='fixed')
+    model.add_param('n', 1000., param_type='fixed')
+
+    model.add_transition('latent', 'infectious', 'progress_prob')
+    model.add_transition('infectious', 'recovered', 'recovery_prob')
+    model.add_contagion('infectious', 'latent', 'transmission_scale', 'contact_matrix')
+
+    @model.initial_condition()
+    def init(x, params):
+        return jnp.exp(params['n'] * (
+            0.5 * jnp.mean(x['infectious']) + 0.5 * jnp.mean(x['latent']) - 1
+        ))
+
+    for w in range(num_weeks):
+        model.add_observable('new_latent', jnp.arange(7 * w, 7 * (w + 1)),
+                             func=lambda y, params: 0.5 * y + 0.5)
+
+    predict = epgf.Predict(model, surrogate='lognormal',
+                           surrogate_kwargs={'translation': -0.5})
+    data = jnp.round(predict.sample(seed=15, num_samples=1)[0])
+
+    loglik = epgf.LogLikelihood(model, variate=data, surrogate='lognormal',
+                                surrogate_kwargs={'translation': -0.5})
+    gp = epgf.Matern3halfLogDensity('log_transmission_scale',
+                                    mean=-0.2, length_scale=7.0,
+                                    magnitude=0.2, size=num_days)
+    logpost = epgf.LogPosterior(model, loglik, gp)
+    return model, logpost, data
+
+
+BUILDERS = {'small': small_model, 'medium': medium_model, 'large': large_model}
+
+
+# HMC params: scale down for the large model to keep total bench runtime bounded.
+HMC_CONFIG = {
+    'small': (200, 500),
+    'medium': (200, 500),
+    'large': (100, 200),
+}
 
 
 # --- Metric helpers --------------------------------------------------------
@@ -174,8 +230,9 @@ def run_model(label, name, builder, rows, with_hmc):
     rows.append((label, name, 'jaxpr_chars_bwd', jx_bwd))
 
     if with_hmc:
-        print(f'[{name}] hmc...')
-        hmc = time_hmc(logpost, infer)
+        n_warmup, n_samples = HMC_CONFIG.get(name, (200, 500))
+        print(f'[{name}] hmc (warmup={n_warmup}, samples={n_samples})...')
+        hmc = time_hmc(logpost, infer, n_warmup=n_warmup, n_samples=n_samples)
         rows.append((label, name, 'hmc_s_median', statistics.median(hmc)))
         rows.append((label, name, 'hmc_s_stdev', statistics.stdev(hmc) if len(hmc) > 1 else 0.0))
 
@@ -185,7 +242,7 @@ def main():
     ap.add_argument('--label', required=True,
                     help='Branch label, e.g. "baseline" or "variant-b".')
     ap.add_argument('--output', default='benchmarks/results.csv')
-    ap.add_argument('--models', default='small,medium',
+    ap.add_argument('--models', default='small,medium,large',
                     help='Comma-separated list of model fixtures to run.')
     ap.add_argument('--skip-hmc', action='store_true',
                     help='Skip the end-to-end HMC timing (faster runs).')
