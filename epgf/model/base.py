@@ -395,6 +395,68 @@ class Model:
                 out[key] = value
         return out
 
+    def resolve_virtual_params(self, samples: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
+        """
+        Resolve all virtual parameter values from a samples dict.
+
+        Returns auto-virtuals (the inverse-transform of every transformed
+        inferable parameter — same values produced by ``untransform``) plus
+        any user-defined virtuals registered via ``@model.virtual_param()``.
+
+        Handles batched samples (a leading sample axis on each leaf, as
+        produced by ``hmc_sampling``) by auto-detecting which leaves carry
+        an extra leading dim relative to ``infer_params_defaults`` and
+        ``jax.vmap``-ing the resolver over that axis. This makes virtuals
+        that use non-broadcast-friendly ops (e.g. ``jnp.concatenate``) work
+        out of the box on samples.
+
+        Parameters
+        ----------
+        samples : Dict[ParamName, Any]
+            Dictionary of inferable parameter values, in unconstrained
+            (transformed) space, as returned by sampling or optimization.
+            Each value may be a single sample (matching the per-sample
+            shape in ``infer_params_defaults``) or a batch with one extra
+            leading axis of shape ``(num_samples,)``.
+
+        Returns
+        -------
+        virtual : Dict[ParamName, Any]
+            Dictionary of virtual parameter values keyed by their original
+            (untransformed) names. Includes both auto-virtuals from
+            parameter transforms and user-defined virtual parameters.
+
+        Examples
+        --------
+        >>> model.add_param('beta', 0.5, param_type='infer', transform='log')
+        >>> model.add_param('gamma', 0.1, param_type='fixed')
+        >>> @model.virtual_param()
+        ... def R0(params):
+        ...     return params['beta'] / params['gamma']
+        >>> samples = {'log_beta': jnp.array([-0.7, -0.5])}
+        >>> virtuals = model.resolve_virtual_params(samples)
+        >>> # virtuals = {'beta': exp([-0.7, -0.5]), 'R0': beta / 0.1}
+        """
+        # Identify which leaves are batched (one extra leading dim vs the default).
+        defaults = self.infer_params_defaults
+        in_axes = {}
+        n_batched = 0
+        for key, value in samples.items():
+            if key not in defaults:
+                in_axes[key] = None
+                continue
+            expected_ndim = jnp.asarray(defaults[key]).ndim
+            actual_ndim = jnp.asarray(value).ndim
+            if actual_ndim == expected_ndim + 1:
+                in_axes[key] = 0
+                n_batched += 1
+            else:
+                in_axes[key] = None
+
+        if n_batched == 0:
+            return self.virtual_params_resolver(samples)
+        return jax.vmap(self.virtual_params_resolver, in_axes=(in_axes,))(samples)
+
     def summary(self) -> str:
         """
         Get a summary of the model's parameters.
