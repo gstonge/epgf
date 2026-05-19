@@ -38,6 +38,8 @@ class Model:
         Dictionary of fixed parameter values
     infer_params_defaults : Dict[ParamName, Any]
         Dictionary of default values for inferable parameters
+    runtime_params : Dict[ParamName, Any]
+        Dictionary of runtime parameter values
     time_varying : Set[ParamName]
         Set of parameter names that vary over time (have temporal dimension)
     """
@@ -48,6 +50,7 @@ class Model:
         """
         self.fixed_params = {}
         self.infer_params_defaults = {}
+        self.runtime_params = {}
         self._virtual_param_funcs = {}
         self.time_varying = set()
         self.param_names = set()
@@ -66,10 +69,12 @@ class Model:
         value : Any
             Default/fixed value of the parameter. If time_varying=True, value should be an array
             where the first dimension represents time.
-        param_type : str, {'fixed', 'infer'}
-            Whether this is a fixed parameter or an inferable parameter.
+        param_type : str, {'fixed', 'infer', 'runtime'}
+            Whether this is a fixed parameter, an inferable parameter, or a runtime parameter.
             - 'fixed': Parameter value is constant
             - 'infer': Parameter is inferable (value used as default)
+            - 'runtime': Parameter value is set at call time (default used otherwise);
+              not subject to inference
         time_varying : bool, default=False
             Whether this parameter varies over time (first dimension is time)
         transform : str, optional, {'log', 'logit'}
@@ -150,8 +155,16 @@ class Model:
             if time_varying:
                 self.time_varying.add(name)
 
+        elif param_type == 'runtime':
+            if transform is not None:
+                raise ValueError("transform can only be used with param_type='infer'")
+            self.runtime_params[name] = value
+            self.param_names.add(name)
+            if time_varying:
+                self.time_varying.add(name)
+
         else:
-            raise ValueError(f"param_type must be 'fixed' or 'infer', got '{param_type}'")
+            raise ValueError(f"param_type must be 'fixed', 'infer', or 'runtime', got '{param_type}'")
 
         self._rebuild()
 
@@ -231,8 +244,10 @@ class Model:
         # Capture current state
         fixed_params = self.fixed_params.copy()
         virtual_funcs = self._virtual_param_funcs.copy()
+        runtime_defaults = self.runtime_params.copy()
 
-        def resolve_virtual_params(infer_params: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
+        def resolve_virtual_params(infer_params: Dict[ParamName, Any],
+                                   runtime_params: Dict[ParamName, Any] = runtime_defaults) -> Dict[ParamName, Any]:
             """
             Resolve all virtual parameters given inferable parameter values.
 
@@ -240,13 +255,15 @@ class Model:
             ----------
             infer_params : Dict[ParamName, Any]
                 Dictionary of inferable parameter values
+            runtime_params : Dict[ParamName, Any], optional
+                Dictionary of runtime parameter values. If omitted, uses model defaults.
 
             Returns
             -------
             resolved : Dict[ParamName, Any]
                 Dictionary containing all computed virtual parameters
             """
-            params = fixed_params | infer_params
+            params = fixed_params | infer_params | runtime_params
             resolved = {}
             for name, func in virtual_funcs.items():
                 resolved[name] = func(params)
@@ -355,6 +372,17 @@ class Model:
         """
         return self.fixed_params.copy()
 
+    def get_runtime_params(self) -> Dict[ParamName, Any]:
+        """
+        Get a copy of the runtime parameter values.
+
+        Returns
+        -------
+        defaults : Dict[ParamName, Any]
+            Dictionary of the runtime parameter values
+        """
+        return self.runtime_params.copy()
+
     def untransform(self, samples: Dict[ParamName, Any]) -> Dict[ParamName, Any]:
         """
         Convert inferable parameters from unconstrained space to original space.
@@ -395,6 +423,72 @@ class Model:
                 out[key] = value
         return out
 
+    def resolve_virtual_params(self, samples: Dict[ParamName, Any],
+                               runtime_params: Optional[Dict[ParamName, Any]] = None) -> Dict[ParamName, Any]:
+        """
+        Resolve all virtual parameter values from a samples dict.
+
+        Returns auto-virtuals (the inverse-transform of every transformed
+        inferable parameter — same values produced by ``untransform``) plus
+        any user-defined virtuals registered via ``@model.virtual_param()``.
+
+        Handles batched samples (a leading sample axis on each leaf, as
+        produced by ``hmc_sampling``) by auto-detecting which leaves carry
+        an extra leading dim relative to ``infer_params_defaults`` and
+        ``jax.vmap``-ing the resolver over that axis. This makes virtuals
+        that use non-broadcast-friendly ops (e.g. ``jnp.concatenate``) work
+        out of the box on samples.
+
+        Parameters
+        ----------
+        samples : Dict[ParamName, Any]
+            Dictionary of inferable parameter values, in unconstrained
+            (transformed) space, as returned by sampling or optimization.
+            Each value may be a single sample (matching the per-sample
+            shape in ``infer_params_defaults``) or a batch with one extra
+            leading axis of shape ``(num_samples,)``.
+
+        Returns
+        -------
+        virtual : Dict[ParamName, Any]
+            Dictionary of virtual parameter values keyed by their original
+            (untransformed) names. Includes both auto-virtuals from
+            parameter transforms and user-defined virtual parameters.
+
+        Examples
+        --------
+        >>> model.add_param('beta', 0.5, param_type='infer', transform='log')
+        >>> model.add_param('gamma', 0.1, param_type='fixed')
+        >>> @model.virtual_param()
+        ... def R0(params):
+        ...     return params['beta'] / params['gamma']
+        >>> samples = {'log_beta': jnp.array([-0.7, -0.5])}
+        >>> virtuals = model.resolve_virtual_params(samples)
+        >>> # virtuals = {'beta': exp([-0.7, -0.5]), 'R0': beta / 0.1}
+        """
+        # Identify which leaves are batched (one extra leading dim vs the default).
+        defaults = self.infer_params_defaults
+        in_axes = {}
+        n_batched = 0
+        for key, value in samples.items():
+            if key not in defaults:
+                in_axes[key] = None
+                continue
+            expected_ndim = jnp.asarray(defaults[key]).ndim
+            actual_ndim = jnp.asarray(value).ndim
+            if actual_ndim == expected_ndim + 1:
+                in_axes[key] = 0
+                n_batched += 1
+            else:
+                in_axes[key] = None
+
+        if runtime_params is None:
+            runtime_params = self.runtime_params
+
+        if n_batched == 0:
+            return self.virtual_params_resolver(samples, runtime_params)
+        return jax.vmap(self.virtual_params_resolver, in_axes=(in_axes, None))(samples, runtime_params)
+
     def summary(self) -> str:
         """
         Get a summary of the model's parameters.
@@ -419,6 +513,11 @@ class Model:
                 lines.append(f"  {name}: {value} (default) [transform: {transform_type} \u2192 {original_name}]{tv_marker}")
             else:
                 lines.append(f"  {name}: {value} (default){tv_marker}")
+
+        lines.append(f"\nRuntime Parameters ({len(self.runtime_params)}):")
+        for name, value in self.runtime_params.items():
+            tv_marker = " [TIME-VARYING]" if name in self.time_varying else ""
+            lines.append(f"  {name}: {value} (default){tv_marker}")
 
         # Separate auto-generated virtual params from user-defined ones
         auto_virtual = {original for original, _ in self._transformed_params.values()}

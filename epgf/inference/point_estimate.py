@@ -9,12 +9,14 @@ Functions:
     map_estimate: Maximum A Posteriori estimation using Adam optimizer
 """
 
+from functools import partial
+
 import jax
 import optax
 import jax.numpy as jnp
 
 
-def map_estimate(posterior_fn, x0, lr=0.1, rtol=1e-8, max_iter=1000):
+def map_estimate(posterior_fn, x0, lr=0.1, rtol=1e-8, max_iter=1000, runtime_params=None):
     """Maximum A Posteriori estimation using gradient-based optimization.
 
     Finds the mode of the posterior distribution using the Adam optimizer.
@@ -30,10 +32,16 @@ def map_estimate(posterior_fn, x0, lr=0.1, rtol=1e-8, max_iter=1000):
             Defaults to 1e-8.
         max_iter (int, optional): Maximum number of optimization iterations.
             Defaults to 1000.
+        runtime_params (dict, optional): Runtime parameter values bound to
+            ``posterior_fn`` for the duration of optimization. If None, uses
+            the posterior's defaults.
 
     Returns:
         jnp.ndarray: Optimized parameter values at the MAP estimate.
     """
+    if runtime_params is not None:
+        posterior_fn = partial(posterior_fn, runtime_params=runtime_params)
+
     # Minimize negative of objective
     loss_fn = lambda p: -posterior_fn(p)
 

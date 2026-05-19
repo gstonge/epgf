@@ -13,6 +13,22 @@ import jax.random as random
 from jax.scipy.stats import norm
 
 
+_DEPRECATION_MSG = (
+    "{name} is deprecated. Surrogate-likelihood gradients are no longer "
+    "needed: LogLikelihood now relies on JAX reverse-mode autodiff through "
+    "the model's cumulant functions. This function will be removed in a "
+    "future release."
+)
+
+
+def _warn_deprecated(name):
+    warnings.warn(
+        _DEPRECATION_MSG.format(name=name),
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def extract_lognormal_params(mean, cov, translation=-0.5):
     """
     Extract lognormal distribution parameters via moment matching.
@@ -171,6 +187,11 @@ def _normal_loglikelihood_gradients(mean, cov, data):
     Compute gradient vectors/matrices for multivariate normal log-likelihood.
     Helper function that computes gradients w.r.t. mean, covariance, and data.
 
+    .. deprecated::
+        Surrogate-likelihood gradients are no longer needed: ``LogLikelihood``
+        now relies on JAX reverse-mode autodiff through the model's cumulant
+        functions. This function will be removed in a future release.
+
     Parameters
     ----------
     mean : array
@@ -189,6 +210,7 @@ def _normal_loglikelihood_gradients(mean, cov, data):
     grad_wrt_data : array
         Gradient w.r.t. data vector (-cov_inv @ (data - mean))
     """
+    _warn_deprecated('_normal_loglikelihood_gradients')
     cov_inv = jnp.linalg.inv(cov)
     v = data - mean
     cov_inv_v = cov_inv @ v
@@ -202,6 +224,11 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
     Compute gradient vectors/matrices for lognormal log-likelihood.
     Helper function that computes gradients w.r.t. target mean, covariance,
     and data, before any chain rule with model parameters.
+
+    .. deprecated::
+        Surrogate-likelihood gradients are no longer needed: ``LogLikelihood``
+        now relies on JAX reverse-mode autodiff through the model's cumulant
+        functions. This function will be removed in a future release.
 
     Parameters
     ----------
@@ -223,6 +250,7 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
     grad_wrt_data : array
         Gradient w.r.t. data vector, shape (n_obs,)
     """
+    _warn_deprecated('_lognormal_loglikelihood_gradients')
     grad_wrt_mean, grad_wrt_cov, grad_wrt_data = jax.grad(
         lognormal_loglikelihood, argnums=(0, 1, 2)
     )(mean, cov, data, translation)
@@ -261,7 +289,9 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     Compute analytical gradient of normal log-likelihood.
 
     .. deprecated::
-        Use ``_normal_loglikelihood_gradients`` with reverse-mode AD instead.
+        Surrogate-likelihood gradients are no longer needed: ``LogLikelihood``
+        now relies on JAX reverse-mode autodiff through the model's cumulant
+        functions. This function will be removed in a future release.
 
     Parameters
     ----------
@@ -281,13 +311,10 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
-    warnings.warn(
-        "normal_grad_loglikelihood is deprecated. "
-        "LogLikelihood now uses reverse-mode AD through the cumulant functions.",
-        DeprecationWarning,
-        stacklevel=2
-    )
-    grad_wrt_mean, grad_wrt_cov, _ = _normal_loglikelihood_gradients(mean, cov, data)
+    _warn_deprecated('normal_grad_loglikelihood')
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', DeprecationWarning)
+        grad_wrt_mean, grad_wrt_cov, _ = _normal_loglikelihood_gradients(mean, cov, data)
 
     # Chain with parameter Jacobians
     grad_mean_dict = jax.tree.map(lambda dm: jnp.einsum('i,i...->...', grad_wrt_mean, dm), dmean)
@@ -347,7 +374,9 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     Compute analytical gradient of lognormal log-likelihood.
 
     .. deprecated::
-        Use ``_lognormal_loglikelihood_gradients`` with reverse-mode AD instead.
+        Surrogate-likelihood gradients are no longer needed: ``LogLikelihood``
+        now relies on JAX reverse-mode autodiff through the model's cumulant
+        functions. This function will be removed in a future release.
 
     Parameters
     ----------
@@ -369,12 +398,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     gradient : dict
         Gradient dict with same structure as dmean/dcov
     """
-    warnings.warn(
-        "lognormal_grad_loglikelihood is deprecated. "
-        "LogLikelihood now uses reverse-mode AD through the cumulant functions.",
-        DeprecationWarning,
-        stacklevel=2
-    )
+    _warn_deprecated('lognormal_grad_loglikelihood')
     # Use JAX autodiff to get gradients of log-space parameters w.r.t. mean and cov
     def get_log_space_params(mean, cov):
         params = extract_lognormal_params(mean, cov, translation)
@@ -384,9 +408,11 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
 
     # Compute gradients of log-likelihood w.r.t. log-space parameters
     transformed_data = jnp.log(data - translation)
-    grad_wrt_log_mean, grad_wrt_log_cov, _ = _normal_loglikelihood_gradients(
-        log_space_mean, log_space_cov, transformed_data
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', DeprecationWarning)
+        grad_wrt_log_mean, grad_wrt_log_cov, _ = _normal_loglikelihood_gradients(
+            log_space_mean, log_space_cov, transformed_data
+        )
 
     # Use JAX to compute Jacobians of log-space params w.r.t. mean and cov
     # grad_mean shape: (dim,) w.r.t. mean
