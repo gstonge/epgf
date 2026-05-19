@@ -449,7 +449,8 @@ class EpiModel(Model):
         Returns
         -------
         pgf : callable
-            JIT-compiled function with signature pgf(y, infer_params) -> result
+            JIT-compiled function with signature
+            ``pgf(y, infer_params, runtime_params) -> result``.
         """
         fixed_params = self.fixed_params.copy()
         virtual_params_resolver = self.virtual_params_resolver
@@ -461,13 +462,14 @@ class EpiModel(Model):
         states = self.states.copy()
         num_categories = self.num_categories
 
-        defaults = self.infer_params_defaults.copy()
+        infer_defaults = self.infer_params_defaults.copy()
+        runtime_defaults = self.runtime_params.copy()
 
         @jax.jit
-        def pgf(y, infer_params=defaults):
+        def pgf(y, infer_params=infer_defaults, runtime_params=runtime_defaults):
             x = {state: jnp.ones(num_categories, dtype=y.dtype) for state in states}
-            virtual_params = virtual_params_resolver(infer_params)
-            params = fixed_params | infer_params | virtual_params
+            virtual_params = virtual_params_resolver(infer_params, runtime_params)
+            params = fixed_params | infer_params | runtime_params | virtual_params
 
             obs = observables_function(y, params)
 
@@ -503,16 +505,18 @@ class EpiModel(Model):
         Returns
         -------
         cgf : callable
-            JIT-compiled function with signature cgf(y, infer_params) -> result
+            JIT-compiled function with signature
+            ``cgf(y, infer_params, runtime_params) -> result``.
         """
         pgf = self.pgf
-        defaults = self.infer_params_defaults.copy()
+        infer_defaults = self.infer_params_defaults.copy()
+        runtime_defaults = self.runtime_params.copy()
 
         @jax.jit
-        def cgf(y, infer_params=defaults):
+        def cgf(y, infer_params=infer_defaults, runtime_params=runtime_defaults):
             y_exp = jax.tree.map(jnp.exp, y)
 
-            return jax.tree.map(jnp.log, pgf(y_exp, infer_params))
+            return jax.tree.map(jnp.log, pgf(y_exp, infer_params, runtime_params))
 
         return cgf
 
@@ -529,16 +533,17 @@ class EpiModel(Model):
 
         # Define mean, cov and derivative with respect to infer params
         y = jnp.zeros(len(self.observables))
-        defaults = self.infer_params_defaults.copy()
+        infer_defaults = self.infer_params_defaults.copy()
+        runtime_defaults = self.runtime_params.copy()
         mean_fn = jax.jit(jax.jacrev(self.cgf))
         cov_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf)))
         dmean_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf), argnums=1))
         dcov_fn = jax.jit(jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1))
 
-        self.mean = lambda infer_params=defaults: mean_fn(y, infer_params)
-        self.cov = lambda infer_params=defaults: cov_fn(y, infer_params)
-        self.dmean = lambda infer_params=defaults: dmean_fn(y, infer_params)
-        self.dcov = lambda infer_params=defaults: dcov_fn(y, infer_params)
+        self.mean = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: mean_fn(y, infer_params, runtime_params)
+        self.cov = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: cov_fn(y, infer_params, runtime_params)
+        self.dmean = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: dmean_fn(y, infer_params, runtime_params)
+        self.dcov = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: dcov_fn(y, infer_params, runtime_params)
 
 
     def initial_condition(self):

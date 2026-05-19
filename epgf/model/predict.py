@@ -52,6 +52,7 @@ class Predict:
         self.mean_fn = model.mean
         self.cov_fn = model.cov
         self.infer_params_defaults = model.get_infer_params_defaults()
+        self.runtime_params_defaults = model.get_runtime_params()
 
         # Store surrogate type
         self.surrogate = surrogate
@@ -69,7 +70,7 @@ class Predict:
         else:
             raise ValueError(f"Unknown surrogate: {surrogate}")
 
-    def conditional_cumulants(self, infer_params=None, data=None):
+    def conditional_cumulants(self, infer_params=None, data=None, runtime_params=None):
         """
         Compute conditional or unconditional mean and covariance.
 
@@ -79,6 +80,9 @@ class Predict:
             Inferable parameter values. If None, uses model defaults
         data : array, optional
             First k observed values. If None, returns unconditional distribution
+        runtime_params : dict, optional
+            Runtime parameter overrides. If None, uses model defaults captured
+            at Predict construction time.
 
         Returns
         -------
@@ -96,16 +100,18 @@ class Predict:
         """
         if infer_params is None:
             infer_params = self.infer_params_defaults
+        if runtime_params is None:
+            runtime_params = self.runtime_params_defaults
 
-        mean = self.mean_fn(infer_params)
-        cov = self.cov_fn(infer_params)
+        mean = self.mean_fn(infer_params, runtime_params)
+        cov = self.cov_fn(infer_params, runtime_params)
 
         if data is None:
             return mean, cov
         else:
             return self.cond_cumulants_fn(mean, cov, data)
 
-    def quantile(self, q=[0.05, 0.25, 0.5, 0.75, 0.95], infer_params=None, data=None):
+    def quantile(self, q=[0.05, 0.25, 0.5, 0.75, 0.95], infer_params=None, data=None, runtime_params=None):
         """
         Compute predictive quantile values.
 
@@ -131,10 +137,10 @@ class Predict:
         >>> # Conditional quantiles given first 5 observations
         >>> cond_result = predict.quantile(data=obs[:5])
         """
-        mean, cov = self.conditional_cumulants(infer_params, data)
+        mean, cov = self.conditional_cumulants(infer_params, data, runtime_params)
         return self.quantile_fn(q, mean, cov)
 
-    def sample(self, num_samples, *, seed=None, key=None, infer_params=None, data=None):
+    def sample(self, num_samples, *, seed=None, key=None, infer_params=None, data=None, runtime_params=None):
         """
         Generate samples from the predictive distribution.
 
@@ -175,5 +181,5 @@ class Predict:
         if seed is not None:
             key = jax.random.key(seed)
 
-        mean, cov = self.conditional_cumulants(infer_params, data)
+        mean, cov = self.conditional_cumulants(infer_params, data, runtime_params)
         return self.sample_fn(mean, cov, key, num_samples)

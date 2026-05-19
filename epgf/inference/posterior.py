@@ -38,7 +38,10 @@ def LogPosterior(model, *logdensities):
     -------
     logposterior : callable
         JIT-compiled unnormalized log-posterior function with signature
-        ``logposterior(infer_params) -> scalar``.
+        ``logposterior(infer_params, runtime_params=<snapshot>) -> scalar``.
+        ``runtime_params`` is optional; the default is a snapshot of
+        ``model.runtime_params`` taken at factory time. Pass explicitly to
+        override.
 
     Examples
     --------
@@ -53,12 +56,17 @@ def LogPosterior(model, *logdensities):
     ...                             logdensity_beta, logdensity_gamma)
     >>> lp = logposterior(infer_params)
     >>> grad_lp = jax.grad(logposterior)(infer_params)
+    >>> lp_override = logposterior(infer_params, runtime_params={'scale': 2.0})
     """
     fixed_params = model.get_fixed_params()
+    runtime_defaults = model.get_runtime_params()
     virtual_params_resolver = model.virtual_params_resolver
 
-    def logposterior(infer_params):
-        params = fixed_params | infer_params | virtual_params_resolver(infer_params)
+    def logposterior(infer_params, runtime_params=runtime_defaults):
+        params = (
+            fixed_params | infer_params | runtime_params
+            | virtual_params_resolver(infer_params, runtime_params)
+        )
         return jnp.sum(jnp.array([f(params) for f in logdensities]))
 
     return jax.jit(logposterior)

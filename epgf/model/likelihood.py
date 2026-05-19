@@ -47,15 +47,17 @@ def LogLikelihood(model, variate, surrogate='normal', surrogate_kwargs=None):
     mean_fn = model.mean
     cov_fn = model.cov
     infer_keys = tuple(model.infer_params_defaults)
+    runtime_keys = tuple(model.runtime_params)
     variate_is_param = isinstance(variate, ParamName)
 
     def loglikelihood(params):
-        # Pass infer-only to mean/cov so their internal virtual resolver
-        # doesn't re-evaluate virtuals against an input dict that already
-        # contains them (matters when there are array-valued virtuals).
+        # Pass infer- and runtime-only to mean/cov so their internal virtual
+        # resolver doesn't re-evaluate virtuals against an input dict that
+        # already contains them (matters when there are array-valued virtuals).
         infer = {k: params[k] for k in infer_keys}
-        mean = mean_fn(infer)
-        cov = cov_fn(infer)
+        runtime = {k: params[k] for k in runtime_keys}
+        mean = mean_fn(infer, runtime)
+        cov = cov_fn(infer, runtime)
         d = params[variate] if variate_is_param else variate
         return ll_fn(mean, cov, d, **surrogate_kwargs)
 
