@@ -32,9 +32,9 @@ def map_estimate(posterior_fn, x0, lr=0.1, rtol=1e-8, max_iter=1000, runtime_par
             Defaults to 1e-8.
         max_iter (int, optional): Maximum number of optimization iterations.
             Defaults to 1000.
-        runtime_params (dict, optional): Runtime parameter overrides bound to
-            ``posterior_fn`` for the duration of optimization. If None, the
-            posterior's own runtime defaults are used.
+        runtime_params (dict, optional): Runtime parameter values bound to
+            ``posterior_fn`` for the duration of optimization. If None, uses
+            the posterior's defaults.
 
     Returns:
         jnp.ndarray: Optimized parameter values at the MAP estimate.

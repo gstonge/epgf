@@ -34,9 +34,9 @@ def hmc_sampling(logposterior, infer_params_init, warmup_steps=100, num_samples=
         seed (int): Seed for the RNG.
         verbose (bool, optional): Whether to display progress bars during sampling.
             Defaults to True.
-        runtime_params (dict, optional): Runtime parameter overrides bound to
-            ``logposterior`` for the duration of sampling. If None, the
-            logposterior's own runtime defaults are used.
+        runtime_params (dict, optional): Runtime parameter values bound to
+            ``logposterior`` for the duration of sampling. If None, uses
+            the logposterior's defaults.
 
     Returns:
         tuple: A tuple containing:

@@ -81,8 +81,7 @@ class Predict:
         data : array, optional
             First k observed values. If None, returns unconditional distribution
         runtime_params : dict, optional
-            Runtime parameter overrides. If None, uses model defaults captured
-            at Predict construction time.
+            Runtime parameter values. If None, uses model defaults.
 
         Returns
         -------

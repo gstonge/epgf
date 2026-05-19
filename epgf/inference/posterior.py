@@ -38,10 +38,7 @@ def LogPosterior(model, *logdensities):
     -------
     logposterior : callable
         JIT-compiled unnormalized log-posterior function with signature
-        ``logposterior(infer_params, runtime_params=<snapshot>) -> scalar``.
-        ``runtime_params`` is optional; the default is a snapshot of
-        ``model.runtime_params`` taken at factory time. Pass explicitly to
-        override.
+        ``logposterior(infer_params, runtime_params=<defaults>) -> scalar``.
 
     Examples
     --------

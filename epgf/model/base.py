@@ -39,8 +39,7 @@ class Model:
     infer_params_defaults : Dict[ParamName, Any]
         Dictionary of default values for inferable parameters
     runtime_params : Dict[ParamName, Any]
-        Dictionary of runtime parameter values (overridable per call,
-        not subject to inference)
+        Dictionary of runtime parameter values
     time_varying : Set[ParamName]
         Set of parameter names that vary over time (have temporal dimension)
     """
@@ -71,12 +70,11 @@ class Model:
             Default/fixed value of the parameter. If time_varying=True, value should be an array
             where the first dimension represents time.
         param_type : str, {'fixed', 'infer', 'runtime'}
-            Whether this is a fixed, inferable, or runtime parameter.
-            - 'fixed': Parameter value is constant, baked into XLA at compile time
+            Whether this is a fixed parameter, an inferable parameter, or a runtime parameter.
+            - 'fixed': Parameter value is constant
             - 'infer': Parameter is inferable (value used as default)
-            - 'runtime': Parameter is a user-overridable runtime knob, threaded as
-              a JIT argument; default value is used unless explicitly overridden
-              at call time. Not subject to inference.
+            - 'runtime': Parameter value is set at call time (default used otherwise);
+              not subject to inference
         time_varying : bool, default=False
             Whether this parameter varies over time (first dimension is time)
         transform : str, optional, {'log', 'logit'}
@@ -258,8 +256,7 @@ class Model:
             infer_params : Dict[ParamName, Any]
                 Dictionary of inferable parameter values
             runtime_params : Dict[ParamName, Any], optional
-                Dictionary of runtime parameter values. Defaults to a snapshot
-                of ``self.runtime_params`` taken at resolver build time.
+                Dictionary of runtime parameter values. If omitted, uses model defaults.
 
             Returns
             -------
