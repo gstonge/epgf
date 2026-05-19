@@ -14,6 +14,8 @@ from epgf.model.likelihood import LogLikelihood
 from epgf.model.predict import Predict
 from epgf.inference.posterior import LogPosterior
 from epgf.inference.density import NormalLogDensity
+from epgf.inference.sampling import hmc_sampling
+from epgf.inference.point_estimate import map_estimate
 
 
 def _build_model(scale_value=1.0):
@@ -181,6 +183,43 @@ def test_predict_runtime_override():
     m_override, _ = predict.conditional_cumulants(runtime_params={'scale': jnp.array(2.0)})
     assert m_default.shape == m_override.shape
     assert not jnp.allclose(m_default, m_override)
+
+
+def test_hmc_sampling_accepts_runtime_params():
+    """hmc_sampling binds runtime_params to logposterior; chains differ between scenarios."""
+    model = _build_model(scale_value=1.0)
+    data = jnp.array([1.5, 2.5])
+    loglik = LogLikelihood(model, variate=data, surrogate='normal')
+    prior_beta = NormalLogDensity('log_beta', mean=0.0, std=1.0)
+    prior_mu = NormalLogDensity('log_mu', mean=0.0, std=1.0)
+    logpost = LogPosterior(model, loglik, prior_beta, prior_mu)
+    infer_init = model.get_infer_params_defaults()
+
+    samples_a, _ = hmc_sampling(logpost, infer_init,
+                                warmup_steps=20, num_samples=20, seed=0, verbose=False,
+                                runtime_params={'scale': jnp.array(1.0)})
+    samples_b, _ = hmc_sampling(logpost, infer_init,
+                                warmup_steps=20, num_samples=20, seed=0, verbose=False,
+                                runtime_params={'scale': jnp.array(3.0)})
+    # Same seed + different runtime should produce different posterior samples
+    assert not jnp.allclose(samples_a['log_beta'], samples_b['log_beta'])
+
+
+def test_map_estimate_accepts_runtime_params():
+    """map_estimate binds runtime_params to posterior_fn; optima differ between scenarios."""
+    model = _build_model(scale_value=1.0)
+    data = jnp.array([1.5, 2.5])
+    loglik = LogLikelihood(model, variate=data, surrogate='normal')
+    prior_beta = NormalLogDensity('log_beta', mean=0.0, std=1.0)
+    prior_mu = NormalLogDensity('log_mu', mean=0.0, std=1.0)
+    logpost = LogPosterior(model, loglik, prior_beta, prior_mu)
+    infer_init = model.get_infer_params_defaults()
+
+    x_a = map_estimate(logpost, infer_init, max_iter=50,
+                       runtime_params={'scale': jnp.array(1.0)})
+    x_b = map_estimate(logpost, infer_init, max_iter=50,
+                       runtime_params={'scale': jnp.array(3.0)})
+    assert not jnp.allclose(x_a['log_beta'], x_b['log_beta'])
 
 
 def test_summary_includes_runtime():
