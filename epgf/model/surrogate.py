@@ -10,6 +10,7 @@ import warnings
 import jax
 import jax.numpy as jnp
 import jax.random as random
+from jax.scipy.linalg import solve_triangular
 from jax.scipy.stats import norm
 
 
@@ -257,6 +258,27 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-10):
     return grad_wrt_mean, grad_wrt_cov, grad_wrt_data
 
 
+def _normal_loglikelihood_cholesky(mean, cov, data):
+    """Value via one Cholesky; -inf when cov is not positive definite."""
+    dim = mean.shape[0]
+    L = jnp.linalg.cholesky(cov)
+    v = data - mean
+    z = solve_triangular(L, v, lower=True)
+    logdet = 2.0 * jnp.sum(jnp.log(jnp.diag(L)))
+    ll = -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(z, z) / 2
+    return jnp.where(jnp.isnan(ll), -jnp.inf, ll)
+
+
+def _normal_loglikelihood_slogdet(mean, cov, data):
+    """Equivalent value via slogdet + solve; autodiffed for the backward pass."""
+    dim = mean.shape[0]
+    _, logdet = jnp.linalg.slogdet(cov)
+    v = data - mean
+    cov_inv_v = jnp.linalg.solve(cov, v)
+    return -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(v, cov_inv_v) / 2
+
+
+@jax.custom_vjp
 def normal_loglikelihood(mean, cov, data):
     """
     Compute log-likelihood for multivariate normal distribution.
@@ -273,15 +295,25 @@ def normal_loglikelihood(mean, cov, data):
     Returns
     -------
     float
-        Log-likelihood value
-    """
-    dim = mean.shape[0]
-    s, logdet = jnp.linalg.slogdet(cov)
-    v = data - mean
-    cov_inv_v = jnp.linalg.solve(cov, v)
+        Log-likelihood value, or ``-inf`` if ``cov`` is not positive definite.
 
-    ll = -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(v, cov_inv_v) / 2
-    return ll
+    Notes
+    -----
+    Value uses a Cholesky factorization (and flags a non-PD covariance);
+    gradient is autodiff of the equivalent slogdet + solve form.
+    """
+    return _normal_loglikelihood_cholesky(mean, cov, data)
+
+
+def _normal_loglikelihood_fwd(mean, cov, data):
+    return _normal_loglikelihood_cholesky(mean, cov, data), (mean, cov, data)
+
+
+def _normal_loglikelihood_bwd(residuals, g):
+    return jax.vjp(_normal_loglikelihood_slogdet, *residuals)[1](g)
+
+
+normal_loglikelihood.defvjp(_normal_loglikelihood_fwd, _normal_loglikelihood_bwd)
 
 
 def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
@@ -349,8 +381,8 @@ def lognormal_loglikelihood(mean, cov, data, translation=-10):
 
     Notes
     -----
-    If log-space covariance is not positive definite, slogdet will return
-    sign <= 0 and computation may fail or return nan/inf.
+    Returns ``-inf`` if the moment-matched log-space covariance is not
+    positive definite.
     """
     params = extract_lognormal_params(mean, cov, translation)
 
