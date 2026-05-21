@@ -29,7 +29,7 @@ def _warn_deprecated(name):
     )
 
 
-def extract_lognormal_params(mean, cov, translation=-0.5):
+def extract_lognormal_params(mean, cov, translation=-10):
     """
     Extract lognormal distribution parameters via moment matching.
 
@@ -41,7 +41,7 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
         For univariate: variance (scalar).
         For multivariate: variances (1D array) or covariance matrix (2D array).
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -95,7 +95,7 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
     return result
 
 
-def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
+def lognormal_sample(mean, cov, key, num_samples, translation=-10):
     """
     Sample from a translated multivariate lognormal distribution.
 
@@ -114,7 +114,7 @@ def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
     num_samples : int
         Number of samples to generate
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -219,7 +219,7 @@ def _normal_loglikelihood_gradients(mean, cov, data):
     return cov_inv_v, grad_wrt_cov, grad_wrt_data
 
 
-def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
+def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-10):
     """
     Compute gradient vectors/matrices for lognormal log-likelihood.
     Helper function that computes gradients w.r.t. target mean, covariance,
@@ -239,7 +239,7 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
     data : array
         Observed data vector
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -325,7 +325,7 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     return gradient
 
 
-def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
+def lognormal_loglikelihood(mean, cov, data, translation=-10):
     """
     Compute log-likelihood for translated multivariate lognormal distribution.
 
@@ -340,7 +340,7 @@ def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
     data : array
         Observed count data vector
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -369,7 +369,7 @@ def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
     return gaussian_ll + jacobian_term
 
 
-def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5):
+def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-10):
     """
     Compute analytical gradient of lognormal log-likelihood.
 
@@ -391,7 +391,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     data : array
         Observed data vector
     translation : float, optional
-        Translation parameter. Default: -0.5
+        Translation parameter. Default: -10
 
     Returns
     -------
@@ -473,7 +473,7 @@ def normal_quantile(q, mean, cov):
     return mean + std * z
 
 
-def lognormal_quantile(q, mean, cov, translation=-0.5):
+def lognormal_quantile(q, mean, cov, translation=-10):
     """
     Compute quantiles for translated lognormal distribution marginals.
 
@@ -487,7 +487,7 @@ def lognormal_quantile(q, mean, cov, translation=-0.5):
         For univariate: variance (scalar).
         For multivariate: variances (1D array) or covariance matrix (2D array).
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -568,7 +568,7 @@ def normal_conditional_cumulants(mean, cov, data):
     return cond_mean, cond_cov
 
 
-def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
+def lognormal_conditional_cumulants(mean, cov, data, translation=-10):
     """
     Compute conditional distribution parameters for multivariate lognormal.
 
@@ -588,7 +588,7 @@ def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
     data : array
         Observed values for the first k variables, shape (k,) where k < n
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------

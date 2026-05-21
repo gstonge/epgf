@@ -50,11 +50,11 @@ def large_model():
                              func=lambda y, params: 0.5 * y + 0.5)
 
     predict = epgf.Predict(model, surrogate='lognormal',
-                           surrogate_kwargs={'translation': -0.5})
+                           surrogate_kwargs={'translation': -10})
     data = jnp.round(predict.sample(seed=15, num_samples=1)[0])
 
     loglik = epgf.LogLikelihood(model, variate=data, surrogate='lognormal',
-                                surrogate_kwargs={'translation': -0.5})
+                                surrogate_kwargs={'translation': -10})
     gp = epgf.Matern3halfLogDensity('log_transmission_scale',
                                     mean=-0.2, length_scale=7.0,
                                     magnitude=0.2, size=num_days)

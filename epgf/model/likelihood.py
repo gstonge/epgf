@@ -21,7 +21,7 @@ def LogLikelihood(model, variate, surrogate='normal', surrogate_kwargs=None):
         Surrogate distribution ('normal' or 'lognormal').
     surrogate_kwargs : dict, optional
         Additional kwargs for the surrogate likelihood, e.g.
-        ``{'translation': -0.5}`` for lognormal.
+        ``{'translation': -10}`` for lognormal.
 
     Returns
     -------

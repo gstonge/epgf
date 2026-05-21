@@ -131,7 +131,7 @@ class TestLognormalQuantile:
         mean = 5.0
         cov = 1.0  # variance
         q = 0.5
-        translation = -0.5
+        translation = -10
 
         result = lognormal_quantile(q, mean, cov, translation)
 
@@ -145,7 +145,7 @@ class TestLognormalQuantile:
         mean = 5.0
         cov = 1.0
         q = jnp.array([0.025, 0.5, 0.975])
-        translation = -0.5
+        translation = -10
 
         result = lognormal_quantile(q, mean, cov, translation)
 
@@ -163,7 +163,7 @@ class TestLognormalQuantile:
         mean = jnp.array([2.0, 5.0, 10.0])
         cov = jnp.array([0.5, 1.0, 2.0])  # variances
         q = 0.5
-        translation = -0.5
+        translation = -10
 
         result = lognormal_quantile(q, mean, cov, translation)
 
@@ -197,7 +197,7 @@ class TestLognormalQuantile:
         cov = jnp.array([[1.0, 0.3],
                          [0.3, 2.0]])  # off-diagonal ignored for marginal quantiles
         q = jnp.array([0.25, 0.5, 0.75])
-        translation = -0.5
+        translation = -10
 
         result = lognormal_quantile(q, mean, cov, translation)
 
@@ -218,7 +218,7 @@ class TestLognormalQuantile:
         q = 0.5
 
         # Test three different translations
-        translations = [-1.0, -0.5, 0.0]
+        translations = [-1.0, -10, 0.0]
         results = []
 
         for trans in translations:
@@ -241,7 +241,7 @@ class TestLognormalQuantile:
         mean = 5.0
         cov = 1.0
         q = jnp.array([0.1, 0.3, 0.5, 0.7, 0.9])
-        translation = -0.5
+        translation = -10
 
         result = lognormal_quantile(q, mean, cov, translation)
 
@@ -282,7 +282,7 @@ class TestEndToEndQuantile:
         """Test 2D lognormal quantile from target mean/cov."""
         mean = jnp.array([5.0, 10.0])
         cov = jnp.diag(jnp.array([1.0, 4.0]))
-        translation = -0.5
+        translation = -10
 
         q = jnp.array([0.025, 0.5, 0.975])
         result = lognormal_quantile(q, mean, cov, translation)
@@ -316,7 +316,7 @@ class TestEndToEndQuantile:
         """Test higher dimensional with diagonal covariance."""
         mean = jnp.array([2.0, 5.0, 10.0, 20.0])
         cov = jnp.diag(jnp.array([0.5, 1.0, 2.0, 4.0]))
-        translation = -0.5
+        translation = -10
 
         # Compute median
         q = 0.5
@@ -335,7 +335,7 @@ class TestEndToEndQuantile:
         """Test computing 95% credible intervals."""
         mean = jnp.array([15.0, 25.0])
         cov = jnp.diag(jnp.array([3.0, 5.0]))
-        translation = -0.5
+        translation = -10
 
         # Compute 95% credible interval
         q = jnp.array([0.025, 0.975])
