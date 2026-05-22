@@ -85,7 +85,7 @@ def test_lognormal_basic_correctness():
     cond_mean, cond_cov = lognormal_conditional_cumulants(mean, cov, data)
     
     # Conditional mean should be positive (above translation)
-    assert jnp.all(cond_mean > -0.5)
+    assert jnp.all(cond_mean > -10)
     
     # Conditional covariance should be positive definite
     eigenvalues = jnp.linalg.eigvalsh(cond_cov)
@@ -97,7 +97,7 @@ def test_lognormal_matches_normal_in_logspace():
     mean = jnp.array([1.0, 2.0])
     cov = jnp.array([[0.5, 0.1],
                      [0.1, 1.0]])
-    translation = -0.5
+    translation = -10
     
     # Observed data
     data = jnp.array([1.2])
@@ -175,8 +175,8 @@ def test_lognormal_error_delegation():
     
     # Empty data should raise error from normal method
     with pytest.raises(ValueError, match="at least 1 observation"):
-        lognormal_conditional_cumulants(mean, cov, jnp.array([]), translation=-0.5)
+        lognormal_conditional_cumulants(mean, cov, jnp.array([]), translation=-10)
     
     # Too much data
     with pytest.raises(ValueError, match="must be less than mean length"):
-        lognormal_conditional_cumulants(mean, cov, jnp.array([1.0, 2.0]), translation=-0.5)
+        lognormal_conditional_cumulants(mean, cov, jnp.array([1.0, 2.0]), translation=-10)

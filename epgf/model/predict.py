@@ -38,7 +38,7 @@ class Predict:
     surrogate : str, default='normal'
         Surrogate distribution ('normal' or 'lognormal')
     surrogate_kwargs : dict, optional
-        Additional kwargs for surrogate functions (e.g., {'translation': -0.5})
+        Additional kwargs for surrogate functions (e.g., {'translation': -10})
 
     Examples
     --------

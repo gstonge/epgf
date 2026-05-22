@@ -10,6 +10,7 @@ import warnings
 import jax
 import jax.numpy as jnp
 import jax.random as random
+from jax.scipy.linalg import solve_triangular
 from jax.scipy.stats import norm
 
 
@@ -29,7 +30,7 @@ def _warn_deprecated(name):
     )
 
 
-def extract_lognormal_params(mean, cov, translation=-0.5):
+def extract_lognormal_params(mean, cov, translation=-10):
     """
     Extract lognormal distribution parameters via moment matching.
 
@@ -41,7 +42,7 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
         For univariate: variance (scalar).
         For multivariate: variances (1D array) or covariance matrix (2D array).
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -95,7 +96,7 @@ def extract_lognormal_params(mean, cov, translation=-0.5):
     return result
 
 
-def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
+def lognormal_sample(mean, cov, key, num_samples, translation=-10):
     """
     Sample from a translated multivariate lognormal distribution.
 
@@ -114,7 +115,7 @@ def lognormal_sample(mean, cov, key, num_samples, translation=-0.5):
     num_samples : int
         Number of samples to generate
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -219,7 +220,7 @@ def _normal_loglikelihood_gradients(mean, cov, data):
     return cov_inv_v, grad_wrt_cov, grad_wrt_data
 
 
-def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
+def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-10):
     """
     Compute gradient vectors/matrices for lognormal log-likelihood.
     Helper function that computes gradients w.r.t. target mean, covariance,
@@ -239,7 +240,7 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
     data : array
         Observed data vector
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -257,6 +258,27 @@ def _lognormal_loglikelihood_gradients(mean, cov, data, translation=-0.5):
     return grad_wrt_mean, grad_wrt_cov, grad_wrt_data
 
 
+def _normal_loglikelihood_cholesky(mean, cov, data):
+    """Value via one Cholesky; -inf when cov is not positive definite."""
+    dim = mean.shape[0]
+    L = jnp.linalg.cholesky(cov)
+    v = data - mean
+    z = solve_triangular(L, v, lower=True)
+    logdet = 2.0 * jnp.sum(jnp.log(jnp.diag(L)))
+    ll = -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(z, z) / 2
+    return jnp.where(jnp.isnan(ll), -jnp.inf, ll)
+
+
+def _normal_loglikelihood_slogdet(mean, cov, data):
+    """Equivalent value via slogdet + solve; autodiffed for the backward pass."""
+    dim = mean.shape[0]
+    _, logdet = jnp.linalg.slogdet(cov)
+    v = data - mean
+    cov_inv_v = jnp.linalg.solve(cov, v)
+    return -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(v, cov_inv_v) / 2
+
+
+@jax.custom_vjp
 def normal_loglikelihood(mean, cov, data):
     """
     Compute log-likelihood for multivariate normal distribution.
@@ -273,15 +295,25 @@ def normal_loglikelihood(mean, cov, data):
     Returns
     -------
     float
-        Log-likelihood value
-    """
-    dim = mean.shape[0]
-    s, logdet = jnp.linalg.slogdet(cov)
-    v = data - mean
-    cov_inv_v = jnp.linalg.solve(cov, v)
+        Log-likelihood value, or ``-inf`` if ``cov`` is not positive definite.
 
-    ll = -dim * jnp.log(2 * jnp.pi) / 2 - logdet / 2 - jnp.dot(v, cov_inv_v) / 2
-    return ll
+    Notes
+    -----
+    Value uses a Cholesky factorization (and flags a non-PD covariance);
+    gradient is autodiff of the equivalent slogdet + solve form.
+    """
+    return _normal_loglikelihood_cholesky(mean, cov, data)
+
+
+def _normal_loglikelihood_fwd(mean, cov, data):
+    return _normal_loglikelihood_cholesky(mean, cov, data), (mean, cov, data)
+
+
+def _normal_loglikelihood_bwd(residuals, g):
+    return jax.vjp(_normal_loglikelihood_slogdet, *residuals)[1](g)
+
+
+normal_loglikelihood.defvjp(_normal_loglikelihood_fwd, _normal_loglikelihood_bwd)
 
 
 def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
@@ -325,7 +357,7 @@ def normal_grad_loglikelihood(mean, dmean, cov, dcov, data):
     return gradient
 
 
-def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
+def lognormal_loglikelihood(mean, cov, data, translation=-10):
     """
     Compute log-likelihood for translated multivariate lognormal distribution.
 
@@ -340,7 +372,7 @@ def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
     data : array
         Observed count data vector
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -349,8 +381,8 @@ def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
 
     Notes
     -----
-    If log-space covariance is not positive definite, slogdet will return
-    sign <= 0 and computation may fail or return nan/inf.
+    Returns ``-inf`` if the moment-matched log-space covariance is not
+    positive definite.
     """
     params = extract_lognormal_params(mean, cov, translation)
 
@@ -369,7 +401,7 @@ def lognormal_loglikelihood(mean, cov, data, translation=-0.5):
     return gaussian_ll + jacobian_term
 
 
-def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5):
+def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-10):
     """
     Compute analytical gradient of lognormal log-likelihood.
 
@@ -391,7 +423,7 @@ def lognormal_grad_loglikelihood(mean, dmean, cov, dcov, data, translation=-0.5)
     data : array
         Observed data vector
     translation : float, optional
-        Translation parameter. Default: -0.5
+        Translation parameter. Default: -10
 
     Returns
     -------
@@ -473,7 +505,7 @@ def normal_quantile(q, mean, cov):
     return mean + std * z
 
 
-def lognormal_quantile(q, mean, cov, translation=-0.5):
+def lognormal_quantile(q, mean, cov, translation=-10):
     """
     Compute quantiles for translated lognormal distribution marginals.
 
@@ -487,7 +519,7 @@ def lognormal_quantile(q, mean, cov, translation=-0.5):
         For univariate: variance (scalar).
         For multivariate: variances (1D array) or covariance matrix (2D array).
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------
@@ -568,7 +600,7 @@ def normal_conditional_cumulants(mean, cov, data):
     return cond_mean, cond_cov
 
 
-def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
+def lognormal_conditional_cumulants(mean, cov, data, translation=-10):
     """
     Compute conditional distribution parameters for multivariate lognormal.
 
@@ -588,7 +620,7 @@ def lognormal_conditional_cumulants(mean, cov, data, translation=-0.5):
     data : array
         Observed values for the first k variables, shape (k,) where k < n
     translation : float, optional
-        Translation parameter defining support [translation, ∞). Default: -0.5
+        Translation parameter defining support [translation, ∞). Default: -10
 
     Returns
     -------

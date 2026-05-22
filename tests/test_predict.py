@@ -105,7 +105,7 @@ class TestLognormalSurrogate:
     def test_unconditional_quantile(self, simple_model):
         """Test unconditional quantile with lognormal."""
         predict = Predict(simple_model, surrogate='lognormal', 
-                            surrogate_kwargs={'translation': -0.5})
+                            surrogate_kwargs={'translation': -10})
         infer_params = simple_model.get_infer_params_defaults()
         
         # Get quantile from predictor
@@ -118,7 +118,7 @@ class TestLognormalSurrogate:
             [0.05, 0.25, 0.5, 0.75, 0.95],
             mean,
             cov,
-            translation=-0.5
+            translation=-10
         )
         
         assert jnp.allclose(pred_quantile, direct_quantile)
@@ -126,7 +126,7 @@ class TestLognormalSurrogate:
     def test_conditional_quantile(self, simple_model):
         """Test conditional quantile with lognormal."""
         predict = Predict(simple_model, surrogate='lognormal',
-                            surrogate_kwargs={'translation': -0.5})
+                            surrogate_kwargs={'translation': -10})
         infer_params = simple_model.get_infer_params_defaults()
         data = jnp.array([1.0])
         
@@ -137,12 +137,12 @@ class TestLognormalSurrogate:
         # Get directly
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
-        cond_mean, cond_cov = lognormal_conditional_cumulants(mean, cov, data, translation=-0.5)
+        cond_mean, cond_cov = lognormal_conditional_cumulants(mean, cov, data, translation=-10)
         direct_quantile = lognormal_quantile(
             q_vals,
             cond_mean,
             cond_cov,
-            translation=-0.5
+            translation=-10
         )
         
         assert jnp.allclose(pred_quantile, direct_quantile)
@@ -150,7 +150,7 @@ class TestLognormalSurrogate:
     def test_conditional_cumulants(self, simple_model):
         """Test conditional_cumulants with lognormal."""
         predict = Predict(simple_model, surrogate='lognormal',
-                            surrogate_kwargs={'translation': -0.5})
+                            surrogate_kwargs={'translation': -10})
         infer_params = simple_model.get_infer_params_defaults()
         data = jnp.array([0.8])
         
@@ -161,7 +161,7 @@ class TestLognormalSurrogate:
         mean = simple_model.mean(infer_params)
         cov = simple_model.cov(infer_params)
         direct_mean, direct_cov = lognormal_conditional_cumulants(
-            mean, cov, data, translation=-0.5
+            mean, cov, data, translation=-10
         )
         
         assert jnp.allclose(pred_mean, direct_mean)
@@ -195,7 +195,7 @@ class TestSampling:
 
     def test_seed_and_key_equivalent_lognormal(self, simple_model):
         predict = Predict(simple_model, surrogate='lognormal',
-                          surrogate_kwargs={'translation': -0.5})
+                          surrogate_kwargs={'translation': -10})
         infer_params = simple_model.get_infer_params_defaults()
         s1 = predict.sample(num_samples=5, seed=3, infer_params=infer_params)
         s2 = predict.sample(num_samples=5, key=jax.random.key(3),

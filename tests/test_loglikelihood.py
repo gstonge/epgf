@@ -57,7 +57,7 @@ def _reference_normal(model):
     return ref
 
 
-def _reference_lognormal(model, translation=-0.5):
+def _reference_lognormal(model, translation=-10):
     def ref(infer, data):
         return lognormal_loglikelihood(
             model.mean(infer), model.cov(infer), data, translation
@@ -188,7 +188,7 @@ class TestLogLikelihoodVariateAsParam:
 
     def test_param_to_data_routing_lognormal(self, sample_data):
         # Add a small positive offset driven by log_mu so the data stays
-        # above the lognormal translation (-0.5).
+        # above the lognormal translation (-10).
         def splice(params, d):
             return d + jnp.array([0.0, params['log_mu']])
 

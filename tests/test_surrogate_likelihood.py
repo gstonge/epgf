@@ -231,7 +231,7 @@ class TestLognormalLoglikelihood:
         mean = jnp.array([2.0, 3.0])
         cov = jnp.eye(2)
         data = jnp.array([2.5, 3.2])
-        translation = -0.5
+        translation = -10
         
         ll = lognormal_loglikelihood(mean, cov, data, translation)
         
@@ -242,7 +242,7 @@ class TestLognormalLoglikelihood:
         """Test that lognormal parameter extraction is consistent."""
         mean = jnp.array([5.0, 10.0, 15.0])
         cov = jnp.diag(jnp.array([1.0, 2.0, 3.0]))
-        translation = -0.5
+        translation = -10
         
         params = extract_lognormal_params(mean, cov, translation)
         
@@ -261,7 +261,7 @@ class TestLognormalLoglikelihood:
         mean = jnp.array([5.0, 10.0])
         cov = jnp.diag(jnp.array([1.0, 2.0]))
         data = jnp.array([6.0, 11.0])
-        translation = -0.5
+        translation = -10
         
         # Lognormal likelihood
         ll_lognormal = lognormal_loglikelihood(mean, cov, data, translation)
@@ -289,7 +289,7 @@ class TestLognormalLoglikelihood:
         cov = jnp.eye(2) * 2.0
         data = jnp.array([12.0, 22.0])
         
-        ll_default = lognormal_loglikelihood(mean, cov, data, translation=-0.5)
+        ll_default = lognormal_loglikelihood(mean, cov, data, translation=-10)
         ll_zero = lognormal_loglikelihood(mean, cov, data, translation=0.0)
         ll_neg1 = lognormal_loglikelihood(mean, cov, data, translation=-1.0)
         
@@ -320,7 +320,7 @@ class TestLognormalGradLoglikelihood:
         
         theta = jnp.array([1.0, 1.5, 2.0])
         data = jnp.array([5.0, 8.0, 12.0])
-        translation = -0.5
+        translation = -10
         
         # JAX gradient
         jax_grad = jax.grad(loglik)(theta, data, translation)
@@ -352,7 +352,7 @@ class TestLognormalGradLoglikelihood:
         theta = jnp.array([1.0, 1.5, 2.0, 1.8,   # log-means
                           0.0, 0.1, -0.1, 0.2])   # log-variances
         data = jnp.array([4.0, 6.0, 10.0, 8.0])
-        translation = -0.5
+        translation = -10
         
         # JAX gradient
         jax_grad = jax.grad(loglik)(theta, data, translation)
@@ -420,7 +420,7 @@ class TestLognormalGradLoglikelihood:
         
         theta = jnp.array([1.0, 1.0])
         data = jnp.array([100.0, 5.0])  # One far, one close
-        translation = -0.5
+        translation = -10
         
         # JAX gradient
         jax_grad = jax.grad(loglik)(theta, data, translation)
@@ -452,7 +452,7 @@ class TestEdgeCases:
         # Lognormal (data must be > translation)
         data_positive = jnp.abs(data) + 1.0
         mean_positive = jnp.abs(mean) + 1.0
-        ll_lognormal = lognormal_loglikelihood(mean_positive, cov, data_positive, translation=-0.5)
+        ll_lognormal = lognormal_loglikelihood(mean_positive, cov, data_positive, translation=-10)
         assert jnp.isfinite(ll_lognormal)
 
     def test_near_singular_with_gradient(self):
