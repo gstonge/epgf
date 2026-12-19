@@ -137,6 +137,10 @@ class EpiModel(Model):
         original states. These track importation and are reset to ones each step,
         analogous to 'new_<state>' variables.
 
+        Warnings
+        --------
+        Experimental: the mobility API may change in future versions.
+
         Returns
         -------
         decorator : callable
@@ -263,6 +267,10 @@ class EpiModel(Model):
         ------
         ValueError
             If source not in states, or mobility_matrix not in parameters
+
+        Warnings
+        --------
+        Experimental: the mobility API may change in future versions.
 
         Examples
         --------
