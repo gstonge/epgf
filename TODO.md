@@ -33,6 +33,8 @@
 
 ## Future improvements
 
+- [ ] Advanced modeling tutorial: cover the mobility and observables decorators
+
 - [ ] The model summary
     - output for array parameters should be improved
     - observables should be included in the model summary
