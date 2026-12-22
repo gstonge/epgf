@@ -43,7 +43,10 @@ quantiles = epgf.Predict(model, surrogate='lognormal').quantile(q=[0.05, 0.5, 0.
 - [Tutorial 2](./tutorials/02_predictions.ipynb): Predictions
 - [Tutorial 3](./tutorials/03_inference.ipynb): Inference
 - [Tutorial 4](./tutorials/04_time-varying_parameters.ipynb): Time-varying parameters
+- [Tutorial 5](./tutorials/05_virtual_parameters.ipynb): Virtual parameters
+- [Tutorial 6](./tutorials/06_age_structure.ipynb): Age structure
 - [Tutorial 7](./tutorials/07_mobility.ipynb): Mobility between populations
+- [Tutorial 8](./tutorials/08_advanced_modeling.ipynb): Advanced modeling using the decorator API
 - [Tutorial 9](./tutorials/09_mathematics.ipynb): The mathematics of ePGF
 
 ## Experimental features
