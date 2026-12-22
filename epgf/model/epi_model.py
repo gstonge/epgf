@@ -81,6 +81,12 @@ class EpiModel(Model):
         where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values. The function modifies x in place.
 
+        Notes
+        -----
+        Transitions are applied in the order they are defined, so define them from the
+        first to the last stage of the disease. Otherwise, an individual could go through
+        two transitions in the same time step.
+
         Returns
         -------
         decorator : callable
@@ -171,6 +177,12 @@ class EpiModel(Model):
         Add a transition from source to target state.
         Creates a transition function that moves individuals from source to target
         with probability specified by the parameter.
+
+        Notes
+        -----
+        Transitions are applied in the order they are defined, so define them from the
+        first to the last stage of the disease. Otherwise, an individual could go through
+        two transitions in the same time step.
 
         Parameters
         ----------
