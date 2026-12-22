@@ -29,5 +29,5 @@ demo = [
     "epydemix>=1.0.1",
 ]
 
-[tool.setuptools]
-packages = ["epgf"]
+[tool.setuptools.packages.find]
+include = ["epgf*"]
