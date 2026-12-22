@@ -7,7 +7,7 @@
 
 **[Paper](https://arxiv.org/abs/2610.17138)** | **[Tutorials](./tutorials)**
 
-**ePGF** is a Python package for epidemic modeling and Bayesian inference based on probability generating functions (PGFs). It computes the exact mean and covariance of epidemic time series under a branching process, without simulations, and uses them for fast inference and short-term forecasts. It is built on [JAX](https://github.com/jax-ml/jax).
+**ePGF** is a Python package for epidemic modeling and Bayesian inference based on probability generating functions (PGFs). It is built on [JAX](https://github.com/jax-ml/jax).
 
 ## Installation
 
