@@ -7,6 +7,7 @@ authors:
   - given-names: Mariah C.
     family-names: Boudreau
 repository-code: https://github.com/gstonge/epgf
+license: GPL-3.0-only
 preferred-citation:
   type: article
   title: Probability generating functions for epidemiological time series

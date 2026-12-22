@@ -74,6 +74,10 @@ If you use ePGF in your work, please cite [our paper](https://arxiv.org/abs/2610
 }
 ```
 
+## License
+
+This project is licensed under the GPL-3.0 License. See the [LICENSE](./LICENSE) file for more details.
+
 ## Contact
 
 For questions or issues, please open an [issue on GitHub](https://github.com/gstonge/epgf/issues).
