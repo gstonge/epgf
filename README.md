@@ -1,4 +1,9 @@
-# ePGF
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/epgf_logo_dark_background.svg">
+    <img alt="ePGF" src="./assets/epgf_logo.svg" width="300">
+  </picture>
+</h1>
 
 **[Paper](https://arxiv.org/abs/2610.17138)** | **[Tutorials](./tutorials)**
 
