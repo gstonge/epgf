@@ -51,7 +51,7 @@ def hmc_sampling(logposterior, infer_params_init, warmup_steps=100, num_samples=
     sample_keys = jax.random.split(rng_key, num_samples)
 
     #warmup and identify good hmc parametrization
-    warmup = blackjax.window_adaptation(blackjax.nuts, logposterior, progress_bar=verbose)
+    warmup = blackjax.window_adaptation(blackjax.nuts, logposterior)
     (state, hmc_parameters), _ = warmup.run(warmup_key, infer_params_init, num_steps=warmup_steps)
 
     # Build HMC kernel

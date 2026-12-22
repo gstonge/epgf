@@ -81,6 +81,12 @@ class EpiModel(Model):
         where x is a dict mapping state names to arrays of shape (num_categories,)
         and params is a dict of parameter values. The function modifies x in place.
 
+        Notes
+        -----
+        Transitions are applied in the order they are defined, so define them from the
+        first to the last stage of the disease. Otherwise, an individual could go through
+        two transitions in the same time step.
+
         Returns
         -------
         decorator : callable
@@ -171,6 +177,12 @@ class EpiModel(Model):
         Add a transition from source to target state.
         Creates a transition function that moves individuals from source to target
         with probability specified by the parameter.
+
+        Notes
+        -----
+        Transitions are applied in the order they are defined, so define them from the
+        first to the last stage of the disease. Otherwise, an individual could go through
+        two transitions in the same time step.
 
         Parameters
         ----------
@@ -539,19 +551,15 @@ class EpiModel(Model):
         self.pgf = self._get_pgf()
         self.cgf = self._get_cgf()
 
-        # Define mean, cov and derivative with respect to infer params
+        # Define mean and cov
         y = jnp.zeros(len(self.observables))
         infer_defaults = self.infer_params_defaults.copy()
         runtime_defaults = self.runtime_params.copy()
         mean_fn = jax.jit(jax.jacrev(self.cgf))
         cov_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf)))
-        dmean_fn = jax.jit(jax.jacfwd(jax.jacrev(self.cgf), argnums=1))
-        dcov_fn = jax.jit(jax.jacfwd(jax.jacfwd(jax.jacrev(self.cgf)), argnums=1))
 
         self.mean = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: mean_fn(y, infer_params, runtime_params)
         self.cov = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: cov_fn(y, infer_params, runtime_params)
-        self.dmean = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: dmean_fn(y, infer_params, runtime_params)
-        self.dcov = lambda infer_params=infer_defaults, runtime_params=runtime_defaults: dcov_fn(y, infer_params, runtime_params)
 
 
     def initial_condition(self):
