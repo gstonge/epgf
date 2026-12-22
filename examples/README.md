@@ -1,1 +1,0 @@
-These examples will be deprecated; creating a new set of tutorials notebook building framework element by element
