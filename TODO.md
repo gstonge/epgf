@@ -34,6 +34,9 @@
 ## Future improvements
 
 - [ ] Advanced modeling tutorial: cover the mobility and observables decorators
+- [ ] Time-varying parameters tutorial: add weekly changes in transmission (one value per week,
+  expanded to days with a virtual parameter)
+- [ ] Time-varying parameters tutorial: add inference on the residual
 
 - [ ] The model summary
     - output for array parameters should be improved
