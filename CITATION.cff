@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: If you use ePGF in your work, please cite our paper.
+title: ePGF
+authors:
+  - given-names: Guillaume
+    family-names: St-Onge
+  - given-names: Mariah C.
+    family-names: Boudreau
+repository-code: https://github.com/gstonge/epgf
+preferred-citation:
+  type: article
+  title: Probability generating functions for epidemiological time series
+  authors:
+    - given-names: Mariah C.
+      family-names: Boudreau
+    - given-names: Guillaume
+      family-names: St-Onge
+  year: 2026
+  journal: arXiv preprint arXiv:2610.17138
+  url: https://arxiv.org/abs/2610.17138
